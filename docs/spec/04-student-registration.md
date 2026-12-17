@@ -1,6 +1,6 @@
 # 04 — Pendaftaran Siswa
 
-**Status:** Planned
+**Status:** Implemented
 **Fase:** 2
 **Rujukan PRD:** Bagian 5
 
@@ -12,6 +12,18 @@
 - Perbaikan dan pengajuan ulang pendaftaran yang ditolak.
 - Data siswa yang sudah `VERIFIED` hanya dapat diubah Admin.
 - Akses data dibatasi: Wali Murid hanya melihat siswa miliknya.
+
+### Keputusan terkait pendaftaran
+
+- `sessionsPerWeek` adalah **total sesi per siswa per minggu**, bukan per mata pelajaran.
+- Pendaftaran dapat memuat lebih dari satu mata pelajaran. Satu siswa dapat memiliki tutor berbeda untuk mata pelajaran berbeda; model penugasan per mata pelajaran dibahas di modul Pencocokan.
+- Satu sesi les dapat mencakup lebih dari satu mata pelajaran; pemetaan sesi ke mata pelajaran ditangani di modul pencocokan/penjadwalan dan tidak mengubah bentuk formulir pendaftaran.
+- Kenaikan kelas atau pergantian semester **tidak memerlukan daftar ulang atau pendaftaran baru**. Admin memperbarui data siswa (termasuk `gradeId`) melalui `PATCH /registrations/:id`; status pendaftaran tetap `VERIFIED`.
+- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Mekanisme permohonan perubahan jadwal oleh Wali Murid ditunda untuk saat ini.
+
+### Di luar ruang lingkup saat ini
+
+- Profil tutor (riwayat pendidikan, prestasi, pengalaman), matching/tawaran tutor, penghentian dan pembuatan ulang penugasan, sesi les, serta validasi bentrok jadwal antar-tutor/siswa.
 
 ## 2. Data Model
 
@@ -119,6 +131,13 @@ Aturan transisi:
 - Jika `PATCH` mengubah `gradeId` atau `subjects`, validasi pasangan mapel–jenjang dilakukan ulang.
 - Data pendaftaran yang ditolak tetap dapat diedit; `PATCH` tidak otomatis mengubah status.
 
+### Kenaikan kelas / ganti semester
+
+- Tidak ada pendaftaran ulang dan tidak ada pendaftaran baru.
+- Admin mengubah data siswa yang diperlukan (misalnya `gradeId`, `schoolName`, alamat/koordinat, atau data pendaftaran lain) melalui `PATCH /registrations/:id`.
+- Perubahan `gradeId` tidak mengubah status pendaftaran (`VERIFIED` tetap), `reviewed_by`, maupun `reviewed_at`.
+- Jika `gradeId` berubah ke jenjang lain, seluruh `subjects` yang sudah tercatat harus tetap tersedia untuk jenjang baru; jika tidak, `PATCH` ditolak `400` sampai `subjects` diperbarui.
+
 ### Hak Akses
 
 - `PARENT`: hanya data miliknya sendiri (`students.parent_id = user.id`), membaca semua status, mengubah saat `PENDING`/`REJECTED`, dan resubmit.
@@ -155,15 +174,16 @@ Aturan transisi:
   ```
 - Perilaku: dalam transaksi, insert `students`, `student_registrations`, `registration_subjects`, `registration_schedule_slots`.
 - Response `201`: detail pendaftaran (lihat bagian 5).
-- Error: `400` validasi; `403` role tidak diizinkan; `404` grade/subject/parent tidak ada; `409` data duplikat (bila ada).
+- Error: `400` validasi (termasuk mapel tidak tersedia untuk jenjang siswa atau `parentId` bukan user `PARENT` aktif); `403` role tidak diizinkan; `404` grade/subject/parent tidak ada; `409` data duplikat (bila ada).
 
 ### `GET /registrations`
 
 - Akses: `PARENT`, `ADMIN`.
 - Query: paginasi standar + `status` (opsional), `search` (nama siswa), `gradeId` (opsional).
+  - `sortBy` yang diizinkan: `createdAt`, `submittedAt`, `updatedAt`, `status`; default `createdAt desc`.
 - `PARENT` otomatis terfilter `parent_id = user.id`.
 - Urutan default: `created_at desc`.
-- Response `200`: daftar ringkas pendaftaran + paginasi standar.
+- Response `200`: envelope paginasi dengan daftar `RegistrationSummary` (lihat bagian 5).
 
 ### `GET /registrations/:id`
 
@@ -204,7 +224,32 @@ Aturan transisi:
 - Response `200`: detail pendaftaran.
 - Error: `400`, `404`, `409`.
 
-## 5. Bentuk Response Detail
+## 5. Bentuk Response
+
+### `RegistrationSummary` (item list)
+
+```ts
+RegistrationSummary {
+  id: string;
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  sessionsPerWeek: number;
+  studentId: string;
+  studentName: string;
+  gradeId: string;
+  gradeName: string;
+  levelId: string;
+  levelCode: string;
+  levelName: string;
+  parentId: string;
+  parentName: string;
+  submittedAt: string;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+### `RegistrationDetail`
 
 ```ts
 RegistrationDetail {
@@ -217,6 +262,12 @@ RegistrationDetail {
   submittedAt: string;
   createdAt: string;
   updatedAt: string;
+  parent: {
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+  };
   student: {
     id: string;
     parentId: string;
@@ -238,8 +289,8 @@ RegistrationDetail {
 
 ## 6. Dampak ke Modul Lain
 
-- Siswa `VERIFIED` menjadi masukan modul Pencocokan & Tawaran Tutor.
-- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects` dan me-resolve tarif pada sesi les.
+- Siswa `VERIFIED` menjadi masukan modul Pencocokan & Tawaran Tutor, termasuk kemungkinan tutor berbeda per mata pelajaran (detail di modul Pencocokan).
+- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects` dan me-resolve tarif pada sesi les. Perubahan `gradeId` karena naik kelas langsung memengaruhi resolusi tarif sesi berikutnya; sesi `COMPLETED` lama tetap memakai snapshot.
 - Data lokasi siswa dipakai untuk perhitungan jarak tutor.
 
 ## 7. Test yang Disyaratkan
@@ -249,5 +300,30 @@ RegistrationDetail {
 - Transisi status valid dan penolakan transisi tidak valid (`409`).
 - PARENT tidak dapat mengakses/mengubah data milik Wali Murid lain.
 - PARENT tidak dapat mengubah pendaftaran `VERIFIED`.
+- ADMIN dapat memperbarui data siswa termasuk `gradeId` setelah `VERIFIED` tanpa membuat pendaftaran baru; mapel–jenjang divalidasi ulang.
 - Resubmit membersihkan alasan penolakan dan kembali `PENDING`.
 - Validasi `sessionsPerWeek` dan jumlah slot jadwal.
+- Filter list `status`, `gradeId`, `search`, serta pembatasan data `PARENT`.
+
+## 8. File Implementasi
+
+- `src/infrastructure/database/schema/enums.ts`
+- `src/infrastructure/database/schema/student-registration.ts`
+- `src/infrastructure/database/schema/index.ts`
+- `src/infrastructure/database/migrations/0003_yellow_enchantress.sql`
+- `src/app.module.ts`
+- `src/modules/registrations/registrations.module.ts`
+- `src/modules/registrations/registrations.controller.ts`
+- `src/modules/registrations/registrations.service.ts`
+- `src/modules/registrations/registrations.spec.ts`
+- `src/modules/registrations/dto/create-registration.dto.ts`
+- `src/modules/registrations/dto/update-registration.dto.ts`
+- `src/modules/registrations/dto/list-registrations-query.dto.ts`
+- `src/modules/registrations/dto/reject-registration.dto.ts`
+- `src/modules/registrations/dto/registration-response.dto.ts`
+
+Catatan implementasi:
+
+- Format jam request/response memakai `HH:mm`; nilai `time` dari database dinormalisasi ke `HH:mm`.
+- `parentId` untuk `ADMIN`: user tidak ditemukan → `404`; ditemukan tetapi bukan `PARENT`/`ACTIVE` → `400`.
+- Form pendaftaran belum memetakan mapel ke slot jadwal; slot hanya preferensi hari/jam.

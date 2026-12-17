@@ -73,6 +73,9 @@ Catatan:
 - Setiap siswa untuk saat ini hanya terhubung dengan satu akun Wali Murid.
 - Satu akun Wali Murid dapat mendaftarkan lebih dari satu anak.
 - Data siswa yang sudah `VERIFIED` hanya dapat diubah oleh Admin, kecuali perubahan tertentu yang diizinkan kemudian.
+- Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru. Admin memperbarui data siswa (termasuk jenjang/kelas) dan status pendaftaran tetap `VERIFIED`.
+- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Mekanisme permohonan perubahan jadwal oleh Wali Murid belum termasuk ruang lingkup saat ini.
+- `sessionsPerWeek` adalah total sesi per siswa per minggu. Satu sesi les dapat mencakup lebih dari satu mata pelajaran; rincian penjadwalan dibahas pada modul pencocokan dan sesi les.
 
 ## 6. Profil Tutor
 
@@ -166,6 +169,7 @@ Ketentuan tarif:
 - Akun Tutor hanya dibuat oleh Admin.
 - Wali Murid dapat mendaftar secara mandiri atau dibuatkan oleh Admin.
 - Satu Wali Murid dapat memiliki banyak siswa; satu siswa hanya terhubung dengan satu Wali Murid.
+- Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru; data siswa diperbarui oleh Admin.
 - Siswa harus berstatus `VERIFIED` sebelum dapat dicocokkan dengan tutor.
 - Pencocokan tutor mempertimbangkan bidang ajar, jenjang, ketersediaan waktu, dan jarak.
 - Penugasan tutor hanya terjadi setelah tutor menerima tawaran dari Admin.

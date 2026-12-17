@@ -4,5 +4,15 @@ export const userRoleEnum = pgEnum('user_role', ['ADMIN', 'TUTOR', 'PARENT']);
 
 export const userStatusEnum = pgEnum('user_status', ['ACTIVE', 'SUSPENDED']);
 
+export const studentGenderEnum = pgEnum('student_gender', ['MALE', 'FEMALE']);
+
+export const registrationStatusEnum = pgEnum('registration_status', [
+  'PENDING',
+  'VERIFIED',
+  'REJECTED',
+]);
+
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type UserStatus = (typeof userStatusEnum.enumValues)[number];
+export type StudentGender = (typeof studentGenderEnum.enumValues)[number];
+export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[number];

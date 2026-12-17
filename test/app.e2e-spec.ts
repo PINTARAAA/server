@@ -47,6 +47,13 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/education-levels/{id}/tariffs'].post).toBeDefined();
         expect(res.body.paths['/subjects'].patch).toBeUndefined();
         expect(res.body.paths['/subjects/{id}'].patch).toBeDefined();
+        expect(res.body.paths['/registrations'].get).toBeDefined();
+        expect(res.body.paths['/registrations'].post).toBeDefined();
+        expect(res.body.paths['/registrations/{id}'].get).toBeDefined();
+        expect(res.body.paths['/registrations/{id}'].patch).toBeDefined();
+        expect(res.body.paths['/registrations/{id}/resubmit'].post).toBeDefined();
+        expect(res.body.paths['/registrations/{id}/verify'].post).toBeDefined();
+        expect(res.body.paths['/registrations/{id}/reject'].post).toBeDefined();
       });
   });
 
@@ -59,6 +66,14 @@ describe('AppController (e2e)', () => {
       .post('/subjects')
       .send({ code: 'MAT', name: 'Matematika', levelIds: [] })
       .expect(401);
+  });
+
+  it('protects registration endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/registrations').expect(401);
+  });
+
+  it('protects registration creation with authentication', () => {
+    return request(app.getHttpServer()).post('/registrations').send({}).expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

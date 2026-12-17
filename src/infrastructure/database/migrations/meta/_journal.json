@@ -22,6 +22,13 @@
       "when": 1797498804335,
       "tag": "0002_misty_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797515076746,
+      "tag": "0003_yellow_enchantress",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { DatabaseModule } from './infrastructure/database/index.js';
 import { MailModule } from './infrastructure/mail/mail.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { MasterDataModule } from './modules/master-data/master-data.module.js';
+import { RegistrationsModule } from './modules/registrations/registrations.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
@@ -21,6 +22,7 @@ import { UsersModule } from './modules/users/users.module.js';
     AuthModule,
     UsersModule,
     MasterDataModule,
+    RegistrationsModule,
   ],
   controllers: [AppController],
   providers: [
