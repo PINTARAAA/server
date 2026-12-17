@@ -40,7 +40,25 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/auth/login'].post.responses['401'].content['application/json'].schema).toBeDefined();
         expect(res.body.paths['/users'].get.responses['200'].content['application/json'].schema).toBeDefined();
         expect(res.body.paths['/users'].post.requestBody.content['application/json'].schema).toBeDefined();
+        expect(res.body.paths['/education-levels'].get).toBeDefined();
+        expect(res.body.paths['/education-levels/reorder'].patch).toBeDefined();
+        expect(res.body.paths['/education-levels/{id}/grades/reorder'].patch).toBeDefined();
+        expect(res.body.paths['/education-levels/{id}/tariff'].get).toBeDefined();
+        expect(res.body.paths['/education-levels/{id}/tariffs'].post).toBeDefined();
+        expect(res.body.paths['/subjects'].patch).toBeUndefined();
+        expect(res.body.paths['/subjects/{id}'].patch).toBeDefined();
       });
+  });
+
+  it('protects master data endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/education-levels').expect(401);
+  });
+
+  it('protects master data writes with authentication', () => {
+    return request(app.getHttpServer())
+      .post('/subjects')
+      .send({ code: 'MAT', name: 'Matematika', levelIds: [] })
+      .expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

@@ -1,0 +1,142 @@
+# SPEC — Pintara Server
+
+Dokumen ini adalah pintu masuk (**gate**) untuk seluruh spesifikasi teknis backend. Isi produk dan aturan bisnis ada di [`../PRD.md`](../PRD.md); dokumen di folder ini menjelaskan bagaimana aturan tersebut diimplementasikan.
+
+## Gate Modul
+
+Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah modul hanya boleh dimulai setelah SPEC modul tersebut berstatus **Approved/Planned** dan disetujui; setelah implementasi selesai dan teruji, status diubah menjadi **Implemented**.
+
+| Modul | File | Status | Fase PRD |
+| --- | --- | --- | --- |
+| Autentikasi & sesi | [`01-auth.md`](./01-auth.md) | Implemented | Fase 1 |
+| Pengelolaan akun | [`02-users.md`](./02-users.md) | Implemented | Fase 1 |
+| Master data & tarif | [`03-master-data.md`](./03-master-data.md) | Implemented | Fase 5 (prasyarat Fase 2–3) |
+| Pendaftaran siswa | [`04-student-registration.md`](./04-student-registration.md) | Planned | Fase 2 |
+| Profil tutor | [`05-tutor-profile.md`](./05-tutor-profile.md) | Planned | Fase 3 |
+| Pencocokan & tawaran tutor | [`06-tutor-matching.md`](./06-tutor-matching.md) | Planned | Fase 4 |
+| Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Planned | Fase 5 |
+
+Arti status:
+
+- **Draft** — masih dibahas, belum menjadi acuan implementasi.
+- **Planned** — desain teknis sudah lengkap dan disetujui, belum diimplementasikan.
+- **In Progress** — sedang diimplementasikan; perubahan perilaku wajib mengikuti SPEC.
+- **Implemented** — sudah ada di kode dan teruji; SPEC menjadi dokumentasi perilaku aktual.
+
+## Konvensi Bersama
+
+### Stack
+
+- Runtime & package manager: Bun.
+- Framework: NestJS 12 (ESM, import memakai akhiran `.js`).
+- Database: PostgreSQL, query builder/ORM Drizzle (`drizzle-orm`, `drizzle-kit`), driver `pg`.
+- Validasi: `class-validator` + `class-transformer`, global `ValidationPipe({ whitelist: true, transform: true })`.
+- Dokumentasi API: Swagger + Scalar di `/docs` (aktif jika `ENABLE_API_DOCS=true` atau bukan production).
+- Test: Vitest (`bun run test`, `bun run test:e2e`).
+
+### Struktur Kode
+
+```text
+src/
+  common/                     # guard, decorator, DTO, query helper, interface lintas modul
+  infrastructure/
+    database/
+      schema/                 # definisi tabel Drizzle (satu file per domain)
+      migrations/             # hasil drizzle-kit generate
+      seed.ts                 # seed admin awal
+    mail/                     # layanan email
+    docs/                     # setup Swagger/Scalar
+  modules/
+    <module>/                 # controller, service, module, dto/
+```
+
+Aturan:
+
+- Modul baru berada di `src/modules/<nama-modul>` dan didaftarkan di `AppModule`.
+- Akses database melalui token `DRIZZLE` yang di-inject ke service.
+- Tabel Drizzle didefinisikan di `src/infrastructure/database/schema/<domain>.ts` lalu diekspor dari `schema/index.ts`.
+- Perubahan skema dibuat lewat `bun run db:generate`, bukan edit manual SQL migrasi.
+
+### Format API
+
+- Base URL mengikuti `PORT` (default `3000`). Tidak ada prefix global; path diawali nama resource (`/auth`, `/users`, dst.).
+- Request dan response berformat JSON; tanggal dikirim sebagai string ISO 8601 UTC.
+- ID menggunakan UUID v4 acak (`gen_random_uuid()`).
+- Error memakai format bawaan NestJS:
+
+```json
+{
+  "statusCode": 400,
+  "message": "Pesan error atau array pesan validasi",
+  "error": "Bad Request"
+}
+```
+
+- Endpoint list memakai pola paginasi yang sama:
+
+```json
+{
+  "data": [],
+  "total": 0,
+  "page": 1,
+  "limit": 20,
+  "totalPages": 0
+}
+```
+
+  - `page` minimal 1 (default 1).
+  - `limit` 1–100 (default 20).
+  - `search` melakukan pencarian teks pada kolom yang didukung endpoint dan meng-escape karakter `%`, `_`, `\`.
+  - `sortBy` hanya menerima kolom yang diizinkan endpoint; `sortOrder` bernilai `asc` atau `desc`.
+  - Nilai `sortBy` yang tidak diizinkan menghasilkan `400`.
+
+### Autentikasi dan Otorisasi
+
+- Access token dikirim lewat header `Authorization: Bearer <accessToken>`.
+- Refresh token disimpan di cookie `refresh_token` (bukan di body response).
+- Guard global berurutan: `ThrottlerGuard`, `JwtAuthGuard`, `RolesGuard`.
+- Endpoint publik ditandai `@Public()`. Endpoint dengan role tertentu ditandai `@Roles(...)`.
+- Semua endpoint selain `@Public()` wajib access token valid, akun `ACTIVE`, sesi aktif, dan `tokenVersion` cocok.
+- Throttle global default: 100 request per 60 detik per klien. Endpoint tertentu dapat memakai `@Throttle` lebih ketat.
+
+### Database
+
+- Tabel dan kolom memakai `snake_case`; properti TypeScript memakai `camelCase`.
+- Nama tabel: jamak (`users`, `sessions`, dst.).
+- Primary key: `uuid` dengan `defaultRandom()`.
+- Waktu: `timestamp with time zone`, default `now()`, dengan `created_at` dan `updated_at` pada tabel yang dapat diubah.
+- Foreign key ke data master/transaksi memakai `onDelete: 'restrict'` atau `'cascade'` sesuai aturan modul.
+- Data master yang sudah direferensi tidak dihapus permanen; gunakan `is_active`.
+- Uang disimpan sebagai integer Rupiah (tanpa desimal).
+- Enum PostgreSQL memakai `pgEnum` dan didefinisikan di `schema/enums.ts`.
+
+### Environment
+
+| Variabel | Wajib | Default | Keterangan |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Ya | — | Connection string PostgreSQL |
+| `JWT_SECRET` | Ya | — | Secret JWT access token |
+| `JWT_ACCESS_TTL_SECONDS` | Tidak | `900` | Masa berlaku access token (detik) |
+| `REFRESH_TTL_DAYS` | Tidak | `14` | Masa berlaku refresh token (hari) |
+| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link reset password; boleh dipisah koma |
+| `PORT` | Tidak | `3000` | Port server |
+| `ENABLE_API_DOCS` | Tidak | aktif di luar production | `true`/`false` untuk dokumentasi API |
+| `ADMIN_NAME` | Seed | `Admin` | Nama admin awal |
+| `ADMIN_EMAIL` | Seed* | — | Email admin awal |
+| `ADMIN_PHONE` | Seed* | — | Telepon admin awal |
+| `ADMIN_PASSWORD` | Seed | — | Password admin awal |
+
+\* Seed membutuhkan minimal salah satu dari `ADMIN_EMAIL` atau `ADMIN_PHONE`.
+
+### Perintah Penting
+
+```bash
+bun run start:dev       # jalankan server mode watch
+bun run build           # build produksi
+bun run lint            # oxlint type-aware
+bun run test            # unit test
+bun run test:e2e        # e2e test
+bun run db:generate     # generate migrasi dari schema
+bun run db:migrate      # jalankan migrasi
+bun run db:seed         # buat akun admin awal
+```
