@@ -58,10 +58,10 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto, req?: Request): Promise<AuthResult> {
-    const email = dto.email?.trim().toLowerCase() || undefined;
-    const phone = dto.phone?.trim() || undefined;
-    if (!email && !phone) {
-      throw new BadRequestException('Email atau nomor telepon wajib diisi');
+    const email = dto.email?.trim().toLowerCase();
+    const phone = dto.phone?.trim();
+    if (!email || !phone) {
+      throw new BadRequestException('Email dan nomor telepon wajib diisi');
     }
 
     await this.ensureIdentifierAvailable(email, phone);

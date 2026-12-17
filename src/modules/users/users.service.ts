@@ -6,8 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
-import { and, count, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
 import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
+import { executePaginatedList } from '../../common/query/list-query.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import { sessions, users, type UserStatus } from '../../infrastructure/database/schema/index.js';
@@ -62,36 +64,37 @@ export class UsersService {
     }
   }
 
-  async findAll(query: ListUsersQueryDto): Promise<{
-    data: PublicUser[];
-    total: number;
-    page: number;
-    limit: number;
-  }> {
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-
+  async findAll(query: ListUsersQueryDto): Promise<PaginatedResult<PublicUser>> {
     const conditions: SQL[] = [];
     if (query.role) conditions.push(eq(users.role, query.role));
     if (query.status) conditions.push(eq(users.status, query.status));
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const [rows, [totalRow]] = await Promise.all([
-      this.db
-        .select()
-        .from(users)
-        .where(where)
-        .orderBy(desc(users.createdAt))
-        .limit(limit)
-        .offset((page - 1) * limit),
-      this.db.select({ total: count() }).from(users).where(where),
-    ]);
+    const result = await executePaginatedList<typeof users.$inferSelect>({
+      db: this.db,
+      table: users,
+      where,
+      query,
+      options: {
+        search: { term: query.search, columns: [users.name, users.email, users.phone] },
+        sort: {
+          allowed: {
+            name: users.name,
+            email: users.email,
+            phone: users.phone,
+            role: users.role,
+            status: users.status,
+            createdAt: users.createdAt,
+            updatedAt: users.updatedAt,
+          },
+          default: { column: users.createdAt, direction: 'desc' },
+        },
+      },
+    });
 
     return {
-      data: rows.map(toPublicUser),
-      total: Number(totalRow?.total ?? 0),
-      page,
-      limit,
+      ...result,
+      data: result.data.map(toPublicUser),
     };
   }
 

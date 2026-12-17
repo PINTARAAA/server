@@ -13,4 +13,7 @@ export class UsersListResponseDto {
 
   @ApiProperty({ example: 20 })
   limit!: number;
+
+  @ApiProperty({ example: 1 })
+  totalPages!: number;
 }

@@ -1,6 +1,6 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'Wali Murid', description: 'Parent full name' })
@@ -9,19 +9,17 @@ export class RegisterDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   name!: string;
 
-  @ApiPropertyOptional({ example: 'parent@example.com', description: 'Account email (at least email or phone is required)' })
-  @IsOptional()
+  @ApiProperty({ example: 'parent@example.com', description: 'Account email' })
   @IsEmail()
   @MaxLength(255)
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  email?: string;
+  email!: string;
 
-  @ApiPropertyOptional({ example: '+628123456789', description: 'Account phone number (8-15 digits)' })
-  @IsOptional()
+  @ApiProperty({ example: '+628123456789', description: 'Account phone number (8-15 digits)' })
   @IsString()
   @Matches(/^\+?[0-9]{8,15}$/, { message: 'Invalid phone number' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  phone?: string;
+  phone!: string;
 
   @ApiProperty({ example: 'password123', minLength: 8, maxLength: 72 })
   @IsString()
