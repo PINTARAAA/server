@@ -1,0 +1,31 @@
+meta {
+  name: Create Parent
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "name": "{{parentName}}",
+    "email": "{{parentEmail}}",
+    "password": "{{parentPassword}}",
+    "role": "PARENT"
+  }
+}
+
+script:post-response {
+  const data = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+  if (res.status === 200 && data?.id) {
+    bru.setVar("userId", data.id);
+  }
+}

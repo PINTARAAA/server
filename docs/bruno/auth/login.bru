@@ -1,0 +1,26 @@
+meta {
+  name: Login
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "identifier": "{{adminEmail}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+script:post-response {
+  const data = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+  if (res.status === 200 && data?.accessToken) {
+    bru.setVar("accessToken", data.accessToken);
+    if (data.user?.id) bru.setVar("userId", data.user.id);
+  }
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Create Tutor
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "name": "{{tutorName}}",
+    "email": "{{tutorEmail}}",
+    "password": "{{tutorPassword}}",
+    "role": "TUTOR"
+  }
+}
+
+script:post-response {
+  const data = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+  if (res.status === 200 && data?.id) {
+    bru.setVar("tutorId", data.id);
+    bru.setVar("userId", data.id);
+  }
+}
