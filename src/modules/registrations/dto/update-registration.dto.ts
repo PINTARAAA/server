@@ -1,11 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
-  ArrayUnique,
   IsArray,
   IsIn,
-  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -89,28 +88,11 @@ export class UpdateRegistrationDto {
   @Type(() => UpdateStudentDto)
   student?: UpdateStudentDto;
 
-  @ApiPropertyOptional({ example: 4, minimum: 1, maximum: 7 })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(7)
-  sessionsPerWeek?: number;
-
-  @ApiPropertyOptional({
-    type: [String],
-    example: ['3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c'],
-  })
-  @IsOptional()
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayUnique()
-  @IsUUID('all', { each: true })
-  subjects?: string[];
-
   @ApiPropertyOptional({ type: [ScheduleSlotDto] })
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(7)
   @ValidateNested({ each: true })
   @Type(() => ScheduleSlotDto)
   scheduleSlots?: ScheduleSlotDto[];

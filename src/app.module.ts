@@ -9,7 +9,9 @@ import { RolesGuard } from './common/guards/roles.guard.js';
 import { DatabaseModule } from './infrastructure/database/index.js';
 import { MailModule } from './infrastructure/mail/mail.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { LessonSessionsModule } from './modules/lesson-sessions/lesson-sessions.module.js';
 import { MasterDataModule } from './modules/master-data/master-data.module.js';
+import { MatchingModule } from './modules/matching/matching.module.js';
 import { RegistrationsModule } from './modules/registrations/registrations.module.js';
 import { TutorsModule } from './modules/tutors/tutors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -25,6 +27,8 @@ import { UsersModule } from './modules/users/users.module.js';
     MasterDataModule,
     RegistrationsModule,
     TutorsModule,
+    MatchingModule,
+    LessonSessionsModule,
   ],
   controllers: [AppController],
   providers: [

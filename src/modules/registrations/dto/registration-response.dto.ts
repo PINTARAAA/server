@@ -3,6 +3,7 @@ import type {
   RegistrationStatus,
   StudentGender,
 } from '../../../infrastructure/database/schema/index.js';
+import type { RegistrationWorkflowStatus } from './list-registrations-query.dto.js';
 
 export class RegistrationGradeDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
@@ -84,6 +85,14 @@ export class RegistrationSubjectDto {
   name!: string;
 }
 
+export class RegistrationPlottedTutorDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: 'Tutor Budi' })
+  name!: string;
+}
+
 export class RegistrationScheduleSlotDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   id!: string;
@@ -96,6 +105,16 @@ export class RegistrationScheduleSlotDto {
 
   @ApiProperty({ example: '16:30' })
   endTime!: string;
+
+  @ApiProperty({ type: [RegistrationSubjectDto] })
+  subjects!: RegistrationSubjectDto[];
+
+  @ApiProperty({
+    type: RegistrationPlottedTutorDto,
+    nullable: true,
+    description: 'Tutor yang sudah menerima slot ini; null bila belum diplot',
+  })
+  tutor!: RegistrationPlottedTutorDto | null;
 }
 
 export class RegistrationSummaryDto {
@@ -107,6 +126,12 @@ export class RegistrationSummaryDto {
     example: 'PENDING',
   })
   status!: RegistrationStatus;
+
+  @ApiProperty({
+    enum: ['PENDING_VERIFICATION', 'TUTOR_OFFERING', 'COMPLETED', 'REJECTED'],
+    example: 'TUTOR_OFFERING',
+  })
+  workflowStatus!: RegistrationWorkflowStatus;
 
   @ApiProperty({ example: 4 })
   sessionsPerWeek!: number;
@@ -165,6 +190,12 @@ export class RegistrationDetailDto {
   })
   status!: RegistrationStatus;
 
+  @ApiProperty({
+    enum: ['PENDING_VERIFICATION', 'TUTOR_OFFERING', 'COMPLETED', 'REJECTED'],
+    example: 'TUTOR_OFFERING',
+  })
+  workflowStatus!: RegistrationWorkflowStatus;
+
   @ApiProperty({ example: 4 })
   sessionsPerWeek!: number;
 
@@ -198,9 +229,6 @@ export class RegistrationDetailDto {
 
   @ApiProperty({ type: RegistrationStudentDto })
   student!: RegistrationStudentDto;
-
-  @ApiProperty({ type: [RegistrationSubjectDto] })
-  subjects!: RegistrationSubjectDto[];
 
   @ApiProperty({ type: [RegistrationScheduleSlotDto] })
   scheduleSlots!: RegistrationScheduleSlotDto[];

@@ -58,8 +58,15 @@ Siswa bukan aktor yang memiliki akun. Data siswa dikelola oleh wali murid dan di
 1. Wali Murid mengisi formulir pendaftaran anak dengan data:
    - Biodata siswa (nama, jenis kelamin, tanggal lahir, data sekolah, jenjang/kelas, dan data identitas lain yang relevan).
    - Alamat tempat tinggal dan titik lokasi tempat les.
-   - Mata pelajaran yang membutuhkan les (dari daftar yang tersedia untuk jenjang siswa).
-   - Frekuensi les (jumlah sesi per minggu) serta preferensi hari dan jam les.
+   - **Jadwal les rutin mingguan**: daftar slot jadwal yang berulang setiap minggu. Setiap slot berisi **hari**, **jam mulai**, dan **mata pelajaran** yang akan ditempuh pada hari tersebut. Satu slot dapat mencakup lebih dari satu mata pelajaran.
+   - **Jam selesai setiap slot dihitung otomatis** dari durasi sesi jenjang pendidikan siswa (lihat bagian 8.3); Wali Murid tidak mengisi jam selesai.
+   - Jumlah slot jadwal mingguan menjadi frekuensi les siswa (`sessionsPerWeek`), sehingga tidak diisi terpisah.
+   - Contoh jadwal:
+     | Hari | Jam | Mata Pelajaran |
+     | --- | --- | --- |
+     | Senin | 16:00–17:30 | Kimia, Fisika |
+     | Rabu | 16:00–17:30 | Matematika, Biologi |
+     | Jumat | 16:00–17:30 | Ekonomi |
 2. Setelah formulir dikirim, pendaftaran berstatus **Menunggu Verifikasi (`PENDING`)**.
 3. Wali Murid dapat memantau status pendaftaran melalui dashboard, termasuk alasan jika ditolak.
 4. Admin meninjau pendaftaran:
@@ -75,7 +82,8 @@ Catatan:
 - Data siswa yang sudah `VERIFIED` hanya dapat diubah oleh Admin, kecuali perubahan tertentu yang diizinkan kemudian.
 - Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru. Admin memperbarui data siswa (termasuk jenjang/kelas) dan status pendaftaran tetap `VERIFIED`.
 - Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Mekanisme permohonan perubahan jadwal oleh Wali Murid belum termasuk ruang lingkup saat ini.
-- `sessionsPerWeek` adalah total sesi per siswa per minggu. Satu sesi les dapat mencakup lebih dari satu mata pelajaran; rincian penjadwalan dibahas pada modul pencocokan dan sesi les.
+- `sessionsPerWeek` adalah jumlah slot jadwal rutin mingguan yang diisi Wali Murid saat pendaftaran. Satu slot dapat mencakup lebih dari satu mata pelajaran. Slot jadwal ini menjadi dasar plotting tutor per sesi pada modul pencocokan dan menjadi jadwal rutin setelah tawaran tutor diterima.
+- Slot jadwal siswa tidak boleh saling bentrok waktu pada hari yang sama, dan seluruh mata pelajaran pada tiap slot harus tersedia untuk jenjang siswa.
 
 ## 6. Profil Tutor
 
@@ -90,17 +98,19 @@ Tutor dapat memperbarui data profilnya sendiri; Admin dapat melihat dan mengelol
 
 ## 7. Alur Pencocokan Tutor
 
-1. Sistem mencari kandidat tutor untuk siswa berstatus `VERIFIED` berdasarkan:
-   - Kecocokan mata pelajaran yang dibutuhkan siswa.
+1. Setiap slot jadwal rutin mingguan pada siswa berstatus `VERIFIED` dicocokkan secara terpisah. Untuk setiap slot, sistem menampilkan kandidat tutor berdasarkan:
+   - Kecocokan mata pelajaran yang tercantum pada slot tersebut dengan kemampuan tutor untuk jenjang siswa.
    - Kecocokan jenjang/kelas siswa.
-   - Ketersediaan waktu tutor yang sesuai dengan preferensi hari dan jam siswa.
+   - Ketersediaan waktu tutor yang beririsan dengan hari dan rentang jam slot tersebut.
    - Jarak antara lokasi tutor dan lokasi siswa.
-2. Admin meninjau kandidat tutor yang dihasilkan sistem.
-3. Admin mengirimkan **tawaran** kepada salah satu tutor untuk mengambil siswa tersebut.
-4. Tutor merespons tawaran:
-   - **Menerima**: siswa ditugaskan kepada tutor tersebut.
-   - **Menolak**: tawaran ditutup, dan Admin perlu mencari kandidat tutor lain.
-5. Proses penawaran dapat diulang untuk tutor lain hingga siswa mendapatkan tutor.
+2. Admin meninjau kandidat tutor untuk tiap slot. Admin boleh memplot slot ke tutor aktif mana pun meskipun tutor tersebut tidak memenuhi seluruh kriteria kecocokan.
+3. Admin **memplot** setiap slot jadwal mingguan ke satu tutor, lalu mengirimkan **tawaran untuk slot tersebut** kepada tutor yang dipilih. Satu tawaran hanya berlaku untuk satu slot jadwal.
+4. Tutor merespons tawaran untuk slot tersebut:
+   - **Menerima**: slot jadwal tersebut menjadi jadwal rutin aktif yang ditugaskan kepada tutor tersebut. Jika tutor sudah memiliki penugasan untuk siswa yang sama, slot ditambahkan ke penugasan tersebut; jika belum, dibuat penugasan baru.
+   - **Menolak**: tawaran slot ditutup, slot kembali belum terplot, dan Admin dapat memplot slot tersebut ke tutor lain tanpa mengganggu slot lain.
+5. Proses plotting dan penawaran diulang per slot sampai seluruh slot jadwal mingguan siswa mendapatkan tutor.
+6. Satu siswa dapat memiliki tutor berbeda untuk slot jadwal yang berbeda, dan satu tutor dapat memegang lebih dari satu slot untuk siswa yang sama.
+7. Jadwal rutin yang terbentuk tidak memiliki tanggal mulai maupun tanggal selesai dan belum membuat catatan sesi les. Catatan sesi les baru dibuat saat absensi diisi (lihat bagian 9).
 
 ## 8. Master Data Pembelajaran dan Tarif
 
@@ -112,7 +122,7 @@ Tutor dapat memperbarui data profilnya sendiri; Admin dapat melihat dan mengelol
 ### 8.2 Mata Pelajaran
 - Admin mengelola daftar mata pelajaran.
 - Satu mata pelajaran dapat terkait ke satu atau lebih jenjang. Sebagai contoh, Matematika dapat tersedia untuk SD, SMP, dan SMA, sedangkan Fisika dapat tersedia untuk SMP dan SMA.
-- Wali Murid memilih mata pelajaran yang membutuhkan les dari daftar yang tersedia untuk jenjang siswa.
+- Wali Murid memilih mata pelajaran per slot jadwal les dari daftar yang tersedia untuk jenjang siswa; satu slot dapat memuat lebih dari satu mata pelajaran.
 
 ### 8.3 Tarif Les
 Untuk saat ini setiap jenjang memiliki satu paket tarif, dengan durasi 1 sesi les selama 90 menit.
@@ -126,6 +136,7 @@ Untuk saat ini setiap jenjang memiliki satu paket tarif, dengan durasi 1 sesi le
 
 Ketentuan tarif:
 - Tarif tidak dibedakan berdasarkan mata pelajaran; tarif ditentukan oleh jenjang siswa.
+- Durasi sesi pada tarif jenjang (`sessionDurationMinutes`, default 90 menit) dipakai untuk menghitung jam selesai slot jadwal rutin siswa saat pendaftaran.
 - Fee lembaga merupakan selisih antara tarif wali murid dan honor tutor.
 - Admin dapat mengubah tarif dengan menetapkan tanggal mulai berlaku tarif baru.
 - Perubahan tarif berlaku untuk semua siswa, baik siswa lama maupun siswa baru, pada sesi les yang belum terlaksana sejak tanggal mulai berlaku.
@@ -133,19 +144,20 @@ Ketentuan tarif:
 
 ## 9. Alur Sesi Les dan Absensi
 
-1. Wali Murid menentukan frekuensi les saat pendaftaran, yaitu jumlah sesi per minggu (misalnya 4 sesi per minggu). Satu sesi sama dengan satu kali les selama 90 menit.
-2. Setelah tutor ditugaskan, sesi les berjalan sesuai jadwal yang disepakati.
-3. Setiap sesi les dicatat dengan tanggal sesi, siswa, tutor, dan status kehadiran.
-4. Tutor mencatat status sesi pada hari yang sama; pencatatan dapat menyusul apabila diperlukan.
-5. Status sesi:
-   - **Terjadwal**: sesi telah dijadwalkan dan belum berlangsung atau belum dicatat hasilnya.
+1. Wali Murid menentukan jadwal les rutin mingguan saat pendaftaran: setiap slot berisi hari, jam mulai, mapel, dan jam selesai yang dihitung dari durasi jenjang siswa. Jumlah slot menjadi frekuensi sesi per minggu.
+2. Setelah Admin memplot slot ke tutor dan tutor menerima tawaran slot tersebut, slot menjadi **jadwal rutin aktif**. Jadwal rutin bersifat berulang mingguan, tanpa tanggal mulai, tanpa tanggal selesai, dan bukan catatan sesi les.
+3. **Catatan sesi les tidak dibuat otomatis dari jadwal rutin.** Record sesi les baru dibuat ketika Tutor atau Admin mengisi absensi untuk kejadian les pada tanggal tertentu.
+4. Saat absensi dicatat, record sesi les menyimpan tanggal sesi nyata, siswa, tutor, mapel sesuai slot jadwal rutin, dan status kehadiran.
+5. Tutor mencatat status sesi pada hari yang sama; pencatatan dapat menyusul apabila diperlukan.
+6. Status sesi:
    - **Terlaksana**: sesi les berlangsung.
    - **Tidak Hadir**: siswa tidak hadir dan sesi tidak berlangsung.
    - **Dibatalkan**: sesi dibatalkan dan tidak berlangsung.
-6. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi. Pencatatan absensi yang menyusul tetap menggunakan tarif yang berlaku pada tanggal sesi tersebut.
-7. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
-8. Sesi berstatus **Tidak Hadir** atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
-9. Perhitungan tagihan dan honor pada tahap ini menghasilkan data rincian untuk keperluan operasional; proses pembayaran aktual belum termasuk dalam ruang lingkup.
+   - **Terjadwal**: catatan sesi telah dibuat namun hasil kehadirannya belum dicatat (opsional; bukan hasil generate jadwal rutin).
+7. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi. Pencatatan absensi yang menyusul tetap menggunakan tarif yang berlaku pada tanggal sesi tersebut.
+8. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
+9. Sesi berstatus **Tidak Hadir** atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
+10. Perhitungan tagihan dan honor pada tahap ini menghasilkan data rincian untuk keperluan operasional; proses pembayaran aktual belum termasuk dalam ruang lingkup.
 
 ## 10. Status dan Istilah
 
@@ -156,10 +168,12 @@ Ketentuan tarif:
 | Pendaftaran Siswa | `PENDING` | Menunggu verifikasi Admin |
 | Pendaftaran Siswa | `VERIFIED` | Data siswa sudah diverifikasi dan siap dicocokkan dengan tutor |
 | Pendaftaran Siswa | `REJECTED` | Pendaftaran ditolak Admin dengan alasan; dapat diajukan ulang |
-| Tawaran Tutor | Menunggu | Tawaran telah dikirim, belum direspons tutor |
-| Tawaran Tutor | Diterima | Tutor bersedia mengambil siswa; siswa ditugaskan |
-| Tawaran Tutor | Ditolak | Tutor menolak; Admin mencari kandidat lain |
-| Sesi Les | Terjadwal | Sesi telah dijadwalkan dan belum berlangsung |
+| Tawaran Tutor | Menunggu | Tawaran untuk satu slot jadwal telah dikirim, belum direspons tutor |
+| Tawaran Tutor | Diterima | Tutor bersedia mengambil slot jadwal; slot menjadi jadwal rutin aktif untuk tutor tersebut |
+| Tawaran Tutor | Ditolak | Tutor menolak slot jadwal; Admin dapat memplot slot tersebut ke tutor lain |
+| Jadwal Rutin | Aktif | Pola slot mingguan (hari, jam, mapel) yang sudah diterima tutor; berulang tanpa tanggal selesai |
+| Jadwal Rutin | Nonaktif | Pola slot mingguan yang dihentikan |
+| Sesi Les | Terjadwal | Catatan sesi telah dibuat namun kehadiran belum dicatat (bukan hasil generate jadwal rutin) |
 | Sesi Les | Terlaksana | Sesi berlangsung; ditagihkan kepada Wali Murid dan menghasilkan honor Tutor |
 | Sesi Les | Tidak Hadir | Siswa tidak hadir; tidak ditagihkan dan tidak menghasilkan honor Tutor |
 | Sesi Les | Dibatalkan | Sesi dibatalkan; tidak ditagihkan dan tidak menghasilkan honor Tutor |
@@ -171,16 +185,21 @@ Ketentuan tarif:
 - Satu Wali Murid dapat memiliki banyak siswa; satu siswa hanya terhubung dengan satu Wali Murid.
 - Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru; data siswa diperbarui oleh Admin.
 - Siswa harus berstatus `VERIFIED` sebelum dapat dicocokkan dengan tutor.
-- Pencocokan tutor mempertimbangkan bidang ajar, jenjang, ketersediaan waktu, dan jarak.
-- Penugasan tutor hanya terjadi setelah tutor menerima tawaran dari Admin.
-- Jika tutor menolak, tawaran selesai dan Admin perlu menawarkan kepada tutor lain.
+- Pencocokan tutor dilakukan per slot jadwal rutin mingguan siswa dan mempertimbangkan mapel slot, jenjang, ketersediaan waktu pada hari/rentang jam slot, dan jarak.
+- Admin memplot satu slot jadwal ke satu tutor dan mengirim tawaran per slot. Admin boleh memplot slot ke tutor aktif yang tidak memenuhi kriteria kecocokan.
+- Penugasan tutor hanya terjadi setelah tutor menerima tawaran untuk slot jadwal tersebut.
+- Jika tutor menolak, tawaran slot selesai dan Admin perlu memplot slot tersebut kepada tutor lain; slot lain tidak terpengaruh.
+- Satu siswa dapat memiliki tutor berbeda per slot jadwal; satu tutor dapat memegang lebih dari satu slot untuk siswa yang sama melalui satu penugasan siswa ↔ tutor.
+- Jadwal rutin bersifat berulang mingguan, tidak memiliki tanggal mulai maupun tanggal selesai, dan tidak membuat catatan sesi les secara otomatis.
+- Catatan sesi les baru dibuat saat absensi diisi untuk kejadian les pada tanggal tertentu.
 - Data siswa dan Wali Murid bersifat pribadi; akses dibatasi sesuai peran.
 - Satu mata pelajaran dapat terkait ke beberapa jenjang; Wali Murid hanya dapat memilih mata pelajaran yang tersedia untuk jenjang siswa.
 - Tarif les ditentukan oleh jenjang siswa dan tidak dibedakan per mata pelajaran.
+- Durasi sesi les mengikuti durasi tarif jenjang siswa (default 90 menit); jam selesai slot jadwal pendaftaran dihitung otomatis dari durasi tersebut.
 - Perubahan tarif berlaku untuk semua siswa pada sesi yang belum terlaksana sejak tanggal mulai berlaku; sesi yang sudah terlaksana tetap memakai tarif lama.
-- Satu sesi les berdurasi 90 menit; satu sesi sama dengan satu kali les.
-- Hanya sesi les berstatus Terlaksana yang ditagihkan kepada Wali Murid dan menghasilkan honor Tutor.
-- Sesi les yang Tidak Hadir atau Dibatalkan tidak ditagihkan dan tidak menghasilkan honor Tutor.
+- Satu sesi les sama dengan satu kali les.
+- Hanya catatan sesi les berstatus Terlaksana yang ditagihkan kepada Wali Murid dan menghasilkan honor Tutor.
+- Catatan sesi les yang Tidak Hadir atau Dibatalkan tidak ditagihkan dan tidak menghasilkan honor Tutor.
 - Penentuan tarif dan honor tutor mengikuti tanggal sesi les, termasuk untuk absensi yang dicatat menyusul.
 
 ## 12. Roadmap Fase

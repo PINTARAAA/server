@@ -12,7 +12,22 @@ export const registrationStatusEnum = pgEnum('registration_status', [
   'REJECTED',
 ]);
 
+export const offerStatusEnum = pgEnum('offer_status', [
+  'PENDING',
+  'ACCEPTED',
+  'REJECTED',
+]);
+
+export const lessonSessionStatusEnum = pgEnum('lesson_session_status', [
+  'SCHEDULED',
+  'COMPLETED',
+  'ABSENT',
+  'CANCELLED',
+]);
+
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type UserStatus = (typeof userStatusEnum.enumValues)[number];
 export type StudentGender = (typeof studentGenderEnum.enumValues)[number];
 export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[number];
+export type OfferStatus = (typeof offerStatusEnum.enumValues)[number];
+export type LessonSessionStatus = (typeof lessonSessionStatusEnum.enumValues)[number];

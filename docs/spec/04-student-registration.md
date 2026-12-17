@@ -15,15 +15,19 @@
 
 ### Keputusan terkait pendaftaran
 
-- `sessionsPerWeek` adalah **total sesi per siswa per minggu**, bukan per mata pelajaran.
-- Pendaftaran dapat memuat lebih dari satu mata pelajaran. Satu siswa dapat memiliki tutor berbeda untuk mata pelajaran berbeda; model penugasan per mata pelajaran dibahas di modul Pencocokan.
-- Satu sesi les dapat mencakup lebih dari satu mata pelajaran; pemetaan sesi ke mata pelajaran ditangani di modul pencocokan/penjadwalan dan tidak mengubah bentuk formulir pendaftaran.
+- Wali Murid menentukan **jadwal les rutin mingguan** langsung pada formulir pendaftaran. Setiap slot jadwal berisi **hari**, **jam mulai**, dan **daftar mata pelajaran** yang ditempuh pada slot tersebut.
+- Satu slot jadwal dapat memuat lebih dari satu mata pelajaran. Mata pelajaran disimpan **per slot**, bukan sebagai daftar terpisah di level pendaftaran.
+- Jam selesai setiap slot (`endTime`) **tidak diisi Wali Murid**; backend menghitungnya dari `startTime + sessionDurationMinutes` tarif jenjang siswa yang berlaku saat pendaftaran dibuat/diubah. Wali Murid hanya mengirim `startTime`.
+- `sessionsPerWeek` adalah **jumlah slot jadwal rutin mingguan** (1–7) dan diturunkan dari jumlah slot; bukan input terpisah. Jika `scheduleSlots` berisi N slot, `sessionsPerWeek = N`.
+- Slot jadwal siswa tidak boleh saling bentrok waktu pada hari yang sama. Rentang waktu slot adalah `[startTime, endTime)`.
+- Slot jadwal yang tersimpan disalin menjadi jadwal rutin ketika tutor menerima tawaran untuk slot tersebut (lihat modul Pencocokan & Tawaran dan Sesi Les).
 - Kenaikan kelas atau pergantian semester **tidak memerlukan daftar ulang atau pendaftaran baru**. Admin memperbarui data siswa (termasuk `gradeId`) melalui `PATCH /registrations/:id`; status pendaftaran tetap `VERIFIED`.
 - Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Mekanisme permohonan perubahan jadwal oleh Wali Murid ditunda untuk saat ini.
+- Jadwal rutin tidak memiliki tanggal mulai atau tanggal selesai; tanggal les nyata baru muncul saat absensi dicatat pada modul Sesi Les.
 
 ### Di luar ruang lingkup saat ini
 
-- Profil tutor (riwayat pendidikan, prestasi, pengalaman), matching/tawaran tutor, penghentian dan pembuatan ulang penugasan, sesi les, serta validasi bentrok jadwal antar-tutor/siswa.
+- Profil tutor (riwayat pendidikan, prestasi, pengalaman), matching/plotting dan tawaran tutor per slot, penghentian dan pembuatan ulang penugasan, pencatatan sesi les, serta validasi bentrok jadwal aktif antar-tutor.
 
 ## 2. Data Model
 
@@ -61,7 +65,7 @@ Aturan: satu siswa terhubung ke satu akun Wali Murid; satu Wali Murid dapat memi
 | `id` | uuid | PK, default random |
 | `student_id` | uuid | Not null, unique, FK `students.id`, restrict |
 | `status` | `registration_status` | Not null, default `PENDING` |
-| `sessions_per_week` | smallint | Not null, check 1–7 |
+| `sessions_per_week` | smallint | Not null, check 1–7; derived = jumlah `registration_schedule_slots`, disimpan agar list/detail konsisten |
 | `rejection_reason` | text | Nullable; wajib diisi saat `REJECTED`, dihapus saat resubmit |
 | `reviewed_by` | uuid | Nullable, FK `users.id`, set null |
 | `reviewed_at` | timestamptz | Nullable |
@@ -73,18 +77,9 @@ Index: `student_registrations_status_idx(status)`.
 
 Satu siswa memiliki satu baris pendaftaran yang berubah status (bukan membuat baris baru saat pengajuan ulang).
 
-### Tabel `registration_subjects`
-
-| Kolom | Tipe | Aturan |
-| --- | --- | --- |
-| `registration_id` | uuid | FK `student_registrations.id`, cascade delete |
-| `subject_id` | uuid | FK `subjects.id`, restrict |
-
-Primary key: `(registration_id, subject_id)`.
-
 ### Tabel `registration_schedule_slots`
 
-Preferensi hari dan jam les. Satu baris mewakili satu slot preferensi.
+Jadwal les rutin mingguan yang diminta Wali Murid. Satu baris mewakili satu slot jadwal mingguan.
 
 | Kolom | Tipe | Aturan |
 | --- | --- | --- |
@@ -92,9 +87,25 @@ Preferensi hari dan jam les. Satu baris mewakili satu slot preferensi.
 | `registration_id` | uuid | Not null, FK `student_registrations.id`, cascade delete |
 | `day_of_week` | smallint | Not null, check 1–7 (1 = Senin, 7 = Minggu) |
 | `start_time` | time | Not null |
-| `end_time` | time | Not null, check `end_time > start_time` |
+| `end_time` | time | Not null, check `end_time > start_time`; dihitung backend = `start_time + durasi tarif jenjang` |
+| `created_at` | timestamptz | Not null, default now |
+| `updated_at` | timestamptz | Not null, default now |
 
-Index: `registration_schedule_slots_registration_id_idx(registration_id)`.
+Index:
+- `registration_schedule_slots_registration_id_idx(registration_id)`
+- `registration_schedule_slots_registration_day_idx(registration_id, day_of_week)`
+
+Aturan: aplikasi menolak slot yang rentang waktunya overlap dengan slot lain pada pendaftaran dan hari yang sama. Tabel `registration_subjects` lama dihapus; mapel pendaftaran adalah gabungan mapel dari seluruh slot.
+
+### Tabel `registration_schedule_slot_subjects`
+
+| Kolom | Tipe | Aturan |
+| --- | --- | --- |
+| `slot_id` | uuid | Not null, FK `registration_schedule_slots.id`, cascade delete |
+| `subject_id` | uuid | Not null, FK `subjects.id`, restrict |
+
+Primary key: `(slot_id, subject_id)`.
+Index: `registration_schedule_slot_subjects_subject_id_idx(subject_id)`.
 
 ## 3. Aturan Bisnis
 
@@ -106,9 +117,10 @@ Index: `registration_schedule_slots_registration_id_idx(registration_id)`.
 - Pendaftaran buatan Admin langsung berstatus `VERIFIED`; `reviewed_by = admin`, `reviewed_at = now`.
 - Data validasi:
   - `gradeId` harus ada; jenjang diambil dari `grades.level_id`.
-  - `subjects`: minimal 1 UUID unik; setiap mapel harus ada dan berpasangan dengan jenjang siswa di `subject_levels`.
-  - `sessionsPerWeek`: 1–7.
-  - `scheduleSlots`: minimal 1 slot dan jumlah slot minimal `sessionsPerWeek`; `dayOfWeek` 1–7; `endTime > startTime`.
+  - `scheduleSlots`: minimal 1 dan maksimal 7 slot; `dayOfWeek` 1–7; `startTime` wajib berformat `HH:mm`.
+  - Setiap slot memiliki `subjectIds`: minimal 1 UUID unik, mapel harus ada, aktif, dan berpasangan dengan jenjang siswa di `subject_levels`.
+  - Tidak ada `endTime` di request. Backend me-resolve tarif jenjang yang berlaku pada tanggal berjalan (`effective_from <= CURRENT_DATE`, urut `effective_from desc`) untuk mengambil `sessionDurationMinutes`; `endTime = startTime + sessionDurationMinutes`. Tarif jenjang tidak ditemukan → gagal validasi. Slot yang melewati 24:00 atau overlap dengan slot lain pada hari yang sama → `400`.
+  - `sessionsPerWeek` tidak dikirim di request; nilai disimpan = jumlah `scheduleSlots` (valid 1–7).
   - Koordinat lokasi wajib dalam batas valid.
 
 ### Status dan Transisi
@@ -128,7 +140,8 @@ Aturan transisi:
 - `resubmit` hanya berlaku untuk status `REJECTED`; status menjadi `PENDING`, `rejection_reason` menjadi `NULL`, `reviewed_by` dan `reviewed_at` menjadi `NULL`, `submitted_at` diperbarui.
 - `PATCH` oleh Wali Murid hanya diizinkan saat status `PENDING` atau `REJECTED`. `PATCH` oleh Admin diizinkan pada semua status.
 - Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa maupun pendaftaran.
-- Jika `PATCH` mengubah `gradeId` atau `subjects`, validasi pasangan mapel–jenjang dilakukan ulang.
+- Jika `PATCH` mengubah `gradeId` atau `scheduleSlots`, validasi mapel–jenjang setiap slot dilakukan ulang dan `endTime` seluruh slot final dihitung ulang menggunakan durasi tarif jenjang terbaru; bila ada slot yang overlap atau mapel tidak tersedia → `400`.
+- `scheduleSlots` yang dikirim pada `PATCH` menggantikan seluruh slot lama beserta relasi mapelnya.
 - Data pendaftaran yang ditolak tetap dapat diedit; `PATCH` tidak otomatis mengubah status.
 
 ### Kenaikan kelas / ganti semester
@@ -136,7 +149,7 @@ Aturan transisi:
 - Tidak ada pendaftaran ulang dan tidak ada pendaftaran baru.
 - Admin mengubah data siswa yang diperlukan (misalnya `gradeId`, `schoolName`, alamat/koordinat, atau data pendaftaran lain) melalui `PATCH /registrations/:id`.
 - Perubahan `gradeId` tidak mengubah status pendaftaran (`VERIFIED` tetap), `reviewed_by`, maupun `reviewed_at`.
-- Jika `gradeId` berubah ke jenjang lain, seluruh `subjects` yang sudah tercatat harus tetap tersedia untuk jenjang baru; jika tidak, `PATCH` ditolak `400` sampai `subjects` diperbarui.
+- Jika `gradeId` berubah ke jenjang lain, seluruh mapel pada setiap slot jadwal harus tetap tersedia untuk jenjang baru dan durasi slot mengikuti durasi jenjang baru; jika tidak, `PATCH` ditolak `400` sampai `scheduleSlots` diperbarui.
 
 ### Hak Akses
 
@@ -165,16 +178,16 @@ Aturan transisi:
       "longitude": 0,
       "identityNotes": "string opsional"
     },
-    "sessionsPerWeek": 4,
-    "subjects": ["uuid"],
     "scheduleSlots": [
-      { "dayOfWeek": 1, "startTime": "15:00", "endTime": "16:30" }
+      { "dayOfWeek": 1, "startTime": "16:00", "subjectIds": ["uuid-kimia", "uuid-fisika"] },
+      { "dayOfWeek": 3, "startTime": "16:00", "subjectIds": ["uuid-matematika", "uuid-biologi"] },
+      { "dayOfWeek": 5, "startTime": "16:00", "subjectIds": ["uuid-ekonomi"] }
     ]
   }
   ```
-- Perilaku: dalam transaksi, insert `students`, `student_registrations`, `registration_subjects`, `registration_schedule_slots`.
+- Perilaku: dalam transaksi, insert `students`, `student_registrations` (`sessions_per_week = scheduleSlots.length`), `registration_schedule_slots` (dengan `endTime` hasil hitung durasi jenjang), dan `registration_schedule_slot_subjects`.
 - Response `201`: detail pendaftaran (lihat bagian 5).
-- Error: `400` validasi (termasuk mapel tidak tersedia untuk jenjang siswa atau `parentId` bukan user `PARENT` aktif); `403` role tidak diizinkan; `404` grade/subject/parent tidak ada; `409` data duplikat (bila ada).
+- Error: `400` validasi (termasuk mapel tidak tersedia untuk jenjang siswa, slot overlap, atau `parentId` bukan user `PARENT` aktif); `403` role tidak diizinkan; `404` grade/subject/parent tidak ada; `409` tarif jenjang untuk tanggal berjalan belum tersedia atau data duplikat.
 
 ### `GET /registrations`
 
@@ -194,8 +207,8 @@ Aturan transisi:
 ### `PATCH /registrations/:id`
 
 - Akses: `PARENT` (pemilik, status `PENDING`/`REJECTED`), `ADMIN` (semua status).
-- Body: sebagian field yang sama dengan create (tanpa `parentId`; `student` boleh sebagian).
-- Perilaku: update data siswa dan/atau komposisi mapel, slot jadwal, `sessionsPerWeek`; `subjects` dan `scheduleSlots` jika dikirim menggantikan seluruh data lama.
+- Body: sebagian field yang sama dengan create (tanpa `parentId`; `student` boleh sebagian; tidak ada `subjects` atau `sessionsPerWeek`).
+- Perilaku: update data siswa dan/atau `scheduleSlots`; `scheduleSlots` jika dikirim menggantikan seluruh slot dan mapel per slot lama. `sessionsPerWeek` dihitung ulang dari jumlah slot final; `endTime` seluruh slot final dihitung ulang dari durasi tarif jenjang.
 - Response `200`: detail pendaftaran terbaru.
 - Error: `400`, `403`, `404`, `409` perubahan tidak diizinkan pada status saat ini.
 
@@ -232,6 +245,7 @@ Aturan transisi:
 RegistrationSummary {
   id: string;
   status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  workflowStatus: 'PENDING_VERIFICATION' | 'TUTOR_OFFERING' | 'COMPLETED' | 'REJECTED';
   sessionsPerWeek: number;
   studentId: string;
   studentName: string;
@@ -255,6 +269,7 @@ RegistrationSummary {
 RegistrationDetail {
   id: string;
   status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  workflowStatus: 'PENDING_VERIFICATION' | 'TUTOR_OFFERING' | 'COMPLETED' | 'REJECTED';
   sessionsPerWeek: number;
   rejectionReason: string | null;
   reviewedBy: string | null;
@@ -282,27 +297,39 @@ RegistrationDetail {
     longitude: number;
     identityNotes: string | null;
   };
-  subjects: Array<{ id: string; code: string; name: string }>;
-  scheduleSlots: Array<{ id: string; dayOfWeek: number; startTime: string; endTime: string }>;
+  scheduleSlots: Array<{
+    id: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    subjects: Array<{ id: string; code: string; name: string }>;
+    tutor: { id: string; name: string } | null;
+  }>;
 }
 ```
 
+Tidak ada field `subjects` di level atas pendaftaran; daftar mapel siswa diturunkan dari gabungan `scheduleSlots[].subjects`.
+
+Catatan status: `status` adalah status verifikasi; `workflowStatus` diturunkan dari status verifikasi dan jumlah slot yang sudah memiliki jadwal rutin aktif (`COMPLETED` bila semua slot sudah diplot, `TUTOR_OFFERING` bila `VERIFIED` tetapi belum semua slot diplot). `scheduleSlots[].tutor` hanya terisi untuk tutor yang sudah aktif menerima slot tersebut.
+
 ## 6. Dampak ke Modul Lain
 
-- Siswa `VERIFIED` menjadi masukan modul Pencocokan & Tawaran Tutor, termasuk kemungkinan tutor berbeda per mata pelajaran (detail di modul Pencocokan).
-- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects` dan me-resolve tarif pada sesi les. Perubahan `gradeId` karena naik kelas langsung memengaruhi resolusi tarif sesi berikutnya; sesi `COMPLETED` lama tetap memakai snapshot.
+- Setiap slot `scheduleSlots` siswa `VERIFIED` menjadi unit kerja modul Pencocokan & Tawaran Tutor: kandidat tutor dihitung per slot berdasarkan mapel slot, hari/rentang jam slot, dan jarak; Admin memplot slot ke tutor dan mengirim tawaran per slot.
+- Slot yang diterima tutor menjadi sumber jadwal rutin pada modul Sesi Les; `dayOfWeek`, `startTime`, `endTime`, dan mapel slot disalin sebagai snapshot jadwal rutin.
+- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects`, menghitung `endTime` slot dari durasi tarif jenjang, dan me-resolve tarif pada catatan sesi les. Perubahan `gradeId` karena naik kelas langsung memengaruhi resolusi tarif catatan sesi berikutnya; sesi `COMPLETED` lama tetap memakai snapshot.
 - Data lokasi siswa dipakai untuk perhitungan jarak tutor.
 
 ## 7. Test yang Disyaratkan
 
 - Register oleh PARENT menghasilkan `PENDING`; oleh ADMIN menghasilkan `VERIFIED`.
-- Validasi mapel harus sesuai jenjang siswa.
+- Validasi mapel per slot harus sesuai jenjang siswa.
+- `endTime` slot dihitung otomatis dari `startTime + sessionDurationMinutes` tarif jenjang; client tidak mengirim `endTime`.
+- `sessionsPerWeek` sama dengan jumlah slot jadwal; slot overlap pada hari yang sama ditolak.
 - Transisi status valid dan penolakan transisi tidak valid (`409`).
 - PARENT tidak dapat mengakses/mengubah data milik Wali Murid lain.
 - PARENT tidak dapat mengubah pendaftaran `VERIFIED`.
-- ADMIN dapat memperbarui data siswa termasuk `gradeId` setelah `VERIFIED` tanpa membuat pendaftaran baru; mapel–jenjang divalidasi ulang.
+- ADMIN dapat memperbarui data siswa termasuk `gradeId` setelah `VERIFIED` tanpa membuat pendaftaran baru; mapel per slot dan `endTime` divalidasi ulang.
 - Resubmit membersihkan alasan penolakan dan kembali `PENDING`.
-- Validasi `sessionsPerWeek` dan jumlah slot jadwal.
 - Filter list `status`, `gradeId`, `search`, serta pembatasan data `PARENT`.
 
 ## 8. File Implementasi
@@ -326,4 +353,4 @@ Catatan implementasi:
 
 - Format jam request/response memakai `HH:mm`; nilai `time` dari database dinormalisasi ke `HH:mm`.
 - `parentId` untuk `ADMIN`: user tidak ditemukan → `404`; ditemukan tetapi bukan `PARENT`/`ACTIVE` → `400`.
-- Form pendaftaran belum memetakan mapel ke slot jadwal; slot hanya preferensi hari/jam.
+- Implementasi lama yang memisahkan `registration_subjects` dan slot tanpa mapel perlu diganti mengikuti kontrak ini (mapel disimpan per `registration_schedule_slots` dan `endTime` dihitung dari durasi tarif jenjang).

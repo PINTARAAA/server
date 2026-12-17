@@ -43,6 +43,27 @@
       "when": 1797522537108,
       "tag": "0005_backfill-tutor-profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797525715536,
+      "tag": "0006_remarkable_thanos",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797546482968,
+      "tag": "0007_romantic_master_chief",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797549573970,
+      "tag": "0008_onboarding_slot_migration",
+      "breakpoints": true
     }
   ]
 }

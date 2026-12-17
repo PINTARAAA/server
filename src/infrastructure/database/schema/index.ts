@@ -5,3 +5,6 @@ export * from './sessions.js';
 export * from './student-registration.js';
 export * from './users.js';
 export * from './tutor-profile.js';
+export * from './tutor-matching.js';
+export * from './lesson-sessions.js';
+export * from './lesson-schedules.js';

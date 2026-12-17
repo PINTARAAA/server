@@ -13,7 +13,7 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Master data & tarif | [`03-master-data.md`](./03-master-data.md) | Implemented | Fase 5 (prasyarat Fase 2–3) |
 | Pendaftaran siswa | [`04-student-registration.md`](./04-student-registration.md) | Implemented | Fase 2 |
 | Profil tutor | [`05-tutor-profile.md`](./05-tutor-profile.md) | Implemented | Fase 3 |
-| Pencocokan & tawaran tutor | [`06-tutor-matching.md`](./06-tutor-matching.md) | Planned | Fase 4 |
+| Pencocokan & tawaran tutor | [`06-tutor-matching.md`](./06-tutor-matching.md) | Implemented | Fase 4 |
 | Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Planned | Fase 5 |
 
 Arti status:

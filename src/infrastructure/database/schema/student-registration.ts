@@ -78,22 +78,6 @@ export const studentRegistrations = pgTable(
   ],
 );
 
-export const registrationSubjects = pgTable(
-  'registration_subjects',
-  {
-    registrationId: uuid('registration_id')
-      .notNull()
-      .references(() => studentRegistrations.id, { onDelete: 'cascade' }),
-    subjectId: uuid('subject_id')
-      .notNull()
-      .references(() => subjects.id, { onDelete: 'restrict' }),
-  },
-  (table) => [
-    primaryKey({ columns: [table.registrationId, table.subjectId] }),
-    index('registration_subjects_subject_id_idx').on(table.subjectId),
-  ],
-);
-
 export const registrationScheduleSlots = pgTable(
   'registration_schedule_slots',
   {
@@ -104,9 +88,15 @@ export const registrationScheduleSlots = pgTable(
     dayOfWeek: smallint('day_of_week').notNull(),
     startTime: time('start_time').notNull(),
     endTime: time('end_time').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('registration_schedule_slots_registration_id_idx').on(table.registrationId),
+    index('registration_schedule_slots_registration_day_idx').on(
+      table.registrationId,
+      table.dayOfWeek,
+    ),
     check(
       'registration_schedule_slots_day_of_week_check',
       sql`${table.dayOfWeek} >= 1 AND ${table.dayOfWeek} <= 7`,
@@ -115,5 +105,21 @@ export const registrationScheduleSlots = pgTable(
       'registration_schedule_slots_time_check',
       sql`${table.endTime} > ${table.startTime}`,
     ),
+  ],
+);
+
+export const registrationScheduleSlotSubjects = pgTable(
+  'registration_schedule_slot_subjects',
+  {
+    slotId: uuid('slot_id')
+      .notNull()
+      .references(() => registrationScheduleSlots.id, { onDelete: 'cascade' }),
+    subjectId: uuid('subject_id')
+      .notNull()
+      .references(() => subjects.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.slotId, table.subjectId] }),
+    index('registration_schedule_slot_subjects_subject_id_idx').on(table.subjectId),
   ],
 );

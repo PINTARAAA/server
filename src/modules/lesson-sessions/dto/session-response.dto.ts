@@ -1,0 +1,96 @@
+import { ApiProperty } from '@nestjs/swagger';
+import type { LessonSessionStatus } from '../../../infrastructure/database/schema/index.js';
+
+export class LessonSessionSubjectDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: 'Matematika' })
+  name!: string;
+}
+
+export class LessonSessionDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  assignmentId!: string;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  scheduleSlotId!: string | null;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  studentId!: string;
+
+  @ApiProperty({ example: 'Budi' })
+  studentName!: string;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  tutorId!: string;
+
+  @ApiProperty({ example: 'Tutor Baru' })
+  tutorName!: string;
+
+  @ApiProperty({ example: '2026-01-10', format: 'date' })
+  sessionDate!: string;
+
+  @ApiProperty({ example: '15:00' })
+  startTime!: string;
+
+  @ApiProperty({
+    enum: ['SCHEDULED', 'COMPLETED', 'ABSENT', 'CANCELLED'],
+    example: 'SCHEDULED',
+  })
+  status!: LessonSessionStatus;
+
+  @ApiProperty({ type: [LessonSessionSubjectDto] })
+  subjects!: LessonSessionSubjectDto[];
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  recordedBy!: string | null;
+
+  @ApiProperty({
+    example: '2026-01-10T15:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  recordedAt!: string | null;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  tariffId!: string | null;
+
+  @ApiProperty({ example: 35000, nullable: true, type: Number })
+  pricePerSession!: number | null;
+
+  @ApiProperty({ example: 25000, nullable: true, type: Number })
+  tutorFee!: number | null;
+
+  @ApiProperty({ example: 10000, nullable: true, type: Number })
+  institutionFee!: number | null;
+
+  @ApiProperty({ example: 90, nullable: true, type: Number })
+  sessionDurationMinutes!: number | null;
+
+  @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
+  createdAt!: string;
+
+  @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
+  updatedAt!: string;
+}
+
+export class LessonSessionListResponseDto {
+  @ApiProperty({ type: [LessonSessionDto] })
+  data!: LessonSessionDto[];
+
+  @ApiProperty({ example: 1 })
+  total!: number;
+
+  @ApiProperty({ example: 1 })
+  page!: number;
+
+  @ApiProperty({ example: 20 })
+  limit!: number;
+
+  @ApiProperty({ example: 1 })
+  totalPages!: number;
+}

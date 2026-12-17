@@ -253,9 +253,9 @@ Subject { id, code, name, isActive, levelIds, levels?, createdAt, updatedAt }
 
 ## 6. Dampak ke Modul Lain
 
-- Pendaftaran siswa memakai `education_levels`, `grades`, `subjects`, `subject_levels`, dan menampilkan tarif jenjang.
+- Pendaftaran siswa memakai `education_levels`, `grades`, `subjects`, `subject_levels`, dan menampilkan tarif jenjang; `session_duration_minutes` tarif jenjang yang berlaku pada tanggal berjalan dipakai untuk menghitung `end_time` setiap slot jadwal rutin.
 - Profil tutor memvalidasi `tutor_subjects` terhadap `subject_levels`.
-- Sesi les me-resolve tarif berdasarkan `session_date` dan menyalin snapshot `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes`.
+- Sesi les (tahap absensi berikutnya) me-resolve tarif berdasarkan `session_date` dan menyalin snapshot `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes`.
 
 ## 7. Test yang Disyaratkan
 
@@ -276,5 +276,5 @@ Subject { id, code, name, isActive, levelIds, levels?, createdAt, updatedAt }
 
 Catatan implementasi:
 
-- Pemeriksaan referensi lintas modul (`lesson_sessions`, `tutor_subjects`, dan `registration_subjects`) berjalan otomatis saat tabel modul terkait sudah ada; sebelum tabel tersebut ada, data dianggap belum direferensi.
+- Pemeriksaan referensi lintas modul (`lesson_sessions`, `tutor_subjects`, dan `registration_schedule_slot_subjects`) berjalan otomatis saat tabel modul terkait sudah ada; sebelum tabel tersebut ada, data dianggap belum direferensi.
 - Seed master data tersedia melalui `bun run db:seed`: jenjang TK/SD/SMP/SMA, kelas, mapel beserta relasinya, dan tarif awal (`effective_from` default `2026-01-01`, dapat dioverride lewat `SEED_TARIFF_EFFECTIVE_FROM`). Seed bersifat idempotent dan tidak menimpa data yang sudah ada.

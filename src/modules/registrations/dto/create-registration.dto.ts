@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
@@ -89,10 +90,15 @@ export class ScheduleSlotDto {
   @Matches(TIME_PATTERN, { message: 'startTime harus berformat HH:mm (00:00-23:59)' })
   startTime!: string;
 
-  @ApiProperty({ example: '16:30' })
-  @IsString()
-  @Matches(TIME_PATTERN, { message: 'endTime harus berformat HH:mm (00:00-23:59)' })
-  endTime!: string;
+  @ApiProperty({
+    type: [String],
+    example: ['3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  subjectIds!: string[];
 }
 
 export class CreateRegistrationDto {
@@ -110,25 +116,10 @@ export class CreateRegistrationDto {
   @Type(() => StudentDto)
   student!: StudentDto;
 
-  @ApiProperty({ example: 4, minimum: 1, maximum: 7 })
-  @IsInt()
-  @Min(1)
-  @Max(7)
-  sessionsPerWeek!: number;
-
-  @ApiProperty({
-    type: [String],
-    example: ['3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c'],
-  })
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayUnique()
-  @IsUUID('all', { each: true })
-  subjects!: string[];
-
   @ApiProperty({ type: [ScheduleSlotDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(7)
   @ValidateNested({ each: true })
   @Type(() => ScheduleSlotDto)
   scheduleSlots!: ScheduleSlotDto[];

@@ -174,7 +174,7 @@ TutorProfileDetail {
 
 ## 6. Dampak ke Modul Lain
 
-- Modul Pencocokan memakai `tutor_subjects` untuk kecocokan mapel–jenjang, `tutor_availabilities` untuk kecocokan waktu, dan koordinat `tutor_profiles` untuk perhitungan jarak terhadap lokasi siswa.
+- Modul Pencocokan memakai `tutor_subjects` untuk kecocokan mapel slot–jenjang, `tutor_availabilities` untuk kecocokan hari dan rentang jam slot jadwal siswa, dan koordinat `tutor_profiles` untuk perhitungan jarak terhadap lokasi siswa.
 - Akun tutor `SUSPENDED` tidak boleh muncul sebagai kandidat maupun menerima tawaran.
 
 ### 6.1 Bentuk `TutorSummary` (item `GET /tutors`)

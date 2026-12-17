@@ -1,0 +1,282 @@
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, count, eq, inArray, type SQL } from 'drizzle-orm';
+import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
+import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
+import { buildSearchCondition } from '../../common/query/list-query.js';
+import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
+import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import {
+  educationLevels,
+  grades,
+  lessonScheduleSlotSubjects,
+  lessonScheduleSlots,
+  lessonSchedules,
+  studentAssignments,
+  studentRegistrations,
+  students,
+  subjects,
+  users,
+} from '../../infrastructure/database/schema/index.js';
+import type {
+  LessonScheduleDto,
+  LessonScheduleSlotDto,
+} from './dto/lesson-schedule.dto.js';
+import type { ListSchedulesQueryDto } from './dto/list-schedules-query.dto.js';
+import type { ScheduleSlotItemDto } from './dto/schedule-response.dto.js';
+import { normalizeTime } from './session-schedule.util.js';
+
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+@Injectable()
+export class LessonSchedulesService {
+  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+
+  async getForAssignment(
+    user: AuthUser,
+    assignmentId: string,
+  ): Promise<LessonScheduleDto | null> {
+    const [assignment] = await this.db
+      .select({
+        id: studentAssignments.id,
+        tutorId: studentAssignments.tutorId,
+      })
+      .from(studentAssignments)
+      .where(eq(studentAssignments.id, assignmentId))
+      .limit(1);
+
+    if (!assignment) {
+      throw new NotFoundException('Penugasan tidak ditemukan');
+    }
+    if (user.role === 'TUTOR' && assignment.tutorId !== user.id) {
+      throw new ForbiddenException('Penugasan bukan milik Anda');
+    }
+
+    const [schedule] = await this.db
+      .select()
+      .from(lessonSchedules)
+      .where(eq(lessonSchedules.assignmentId, assignmentId))
+      .limit(1);
+
+    if (!schedule) {
+      return null;
+    }
+
+    const slotRows = await this.db
+      .select({
+        id: lessonScheduleSlots.id,
+        registrationSlotId: lessonScheduleSlots.registrationSlotId,
+        dayOfWeek: lessonScheduleSlots.dayOfWeek,
+        startTime: lessonScheduleSlots.startTime,
+        endTime: lessonScheduleSlots.endTime,
+      })
+      .from(lessonScheduleSlots)
+      .where(eq(lessonScheduleSlots.scheduleId, schedule.id))
+      .orderBy(
+        asc(lessonScheduleSlots.dayOfWeek),
+        asc(lessonScheduleSlots.startTime),
+      );
+
+    const slotIds = slotRows.map((slot) => slot.id);
+    const subjectRows =
+      slotIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              scheduleSlotId: lessonScheduleSlotSubjects.scheduleSlotId,
+              id: subjects.id,
+              name: subjects.name,
+            })
+            .from(lessonScheduleSlotSubjects)
+            .innerJoin(
+              subjects,
+              eq(lessonScheduleSlotSubjects.subjectId, subjects.id),
+            )
+            .where(inArray(lessonScheduleSlotSubjects.scheduleSlotId, slotIds))
+            .orderBy(asc(subjects.name));
+
+    const slots: LessonScheduleSlotDto[] = slotRows.map((slot) => ({
+      id: slot.id,
+      registrationSlotId: slot.registrationSlotId,
+      dayOfWeek: Number(slot.dayOfWeek),
+      startTime: normalizeTime(slot.startTime),
+      endTime: normalizeTime(slot.endTime),
+      subjects: subjectRows
+        .filter((subject) => subject.scheduleSlotId === slot.id)
+        .map((subject) => ({ id: subject.id, name: subject.name })),
+    }));
+
+    return {
+      id: schedule.id,
+      assignmentId: schedule.assignmentId,
+      isActive: schedule.isActive,
+      slots,
+      createdAt: toIso(schedule.createdAt),
+      updatedAt: toIso(schedule.updatedAt),
+    };
+  }
+
+  async findAll(
+    user: AuthUser,
+    query: ListSchedulesQueryDto,
+  ): Promise<PaginatedResult<ScheduleSlotItemDto>> {
+    const conditions: SQL[] = [
+      eq(lessonSchedules.isActive, true),
+      eq(lessonScheduleSlots.isActive, true),
+    ];
+
+    if (user.role === 'TUTOR') {
+      if (query.tutorId && query.tutorId !== user.id) {
+        throw new ForbiddenException('Anda hanya dapat melihat jadwal sendiri');
+      }
+      conditions.push(eq(studentAssignments.tutorId, user.id));
+    } else if (query.tutorId) {
+      conditions.push(eq(studentAssignments.tutorId, query.tutorId));
+    }
+
+    if (user.role === 'PARENT') {
+      conditions.push(eq(students.parentId, user.id));
+    }
+    if (query.studentId) {
+      conditions.push(eq(students.id, query.studentId));
+    }
+    if (query.dayOfWeek) {
+      conditions.push(eq(lessonScheduleSlots.dayOfWeek, query.dayOfWeek));
+    }
+
+    const searchCondition = buildSearchCondition(query.search, [
+      students.name,
+      users.name,
+    ]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
+    }
+
+    const where = and(...conditions);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+
+    const baseFrom = this.db
+      .select({
+        id: lessonScheduleSlots.id,
+        scheduleId: lessonSchedules.id,
+        assignmentId: studentAssignments.id,
+        registrationId: studentRegistrations.id,
+        registrationSlotId: lessonScheduleSlots.registrationSlotId,
+        dayOfWeek: lessonScheduleSlots.dayOfWeek,
+        startTime: lessonScheduleSlots.startTime,
+        endTime: lessonScheduleSlots.endTime,
+        studentId: students.id,
+        studentName: students.name,
+        gradeName: grades.name,
+        levelName: educationLevels.name,
+        tutorId: users.id,
+        tutorName: users.name,
+        isActive: lessonScheduleSlots.isActive,
+      })
+      .from(lessonScheduleSlots)
+      .innerJoin(
+        lessonSchedules,
+        eq(lessonScheduleSlots.scheduleId, lessonSchedules.id),
+      )
+      .innerJoin(
+        studentAssignments,
+        eq(lessonSchedules.assignmentId, studentAssignments.id),
+      )
+      .innerJoin(
+        studentRegistrations,
+        eq(studentAssignments.registrationId, studentRegistrations.id),
+      )
+      .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+      .innerJoin(grades, eq(students.gradeId, grades.id))
+      .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
+      .innerJoin(users, eq(studentAssignments.tutorId, users.id));
+
+    const rowsQuery = baseFrom
+      .where(where)
+      .orderBy(
+        asc(lessonScheduleSlots.dayOfWeek),
+        asc(lessonScheduleSlots.startTime),
+        asc(students.name),
+        asc(users.name),
+        asc(lessonScheduleSlots.id),
+      )
+      .limit(limit)
+      .offset((page - 1) * limit);
+
+    const countQuery = this.db
+      .select({ total: count() })
+      .from(lessonScheduleSlots)
+      .innerJoin(
+        lessonSchedules,
+        eq(lessonScheduleSlots.scheduleId, lessonSchedules.id),
+      )
+      .innerJoin(
+        studentAssignments,
+        eq(lessonSchedules.assignmentId, studentAssignments.id),
+      )
+      .innerJoin(
+        studentRegistrations,
+        eq(studentAssignments.registrationId, studentRegistrations.id),
+      )
+      .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+      .innerJoin(grades, eq(students.gradeId, grades.id))
+      .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
+      .innerJoin(users, eq(studentAssignments.tutorId, users.id))
+      .where(where);
+
+    const [rows, [totalRow]] = await Promise.all([rowsQuery, countQuery]);
+    const total = Number(totalRow?.total ?? 0);
+    const slotIds = rows.map((row) => row.id);
+    const subjectRows =
+      slotIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              scheduleSlotId: lessonScheduleSlotSubjects.scheduleSlotId,
+              id: subjects.id,
+              name: subjects.name,
+            })
+            .from(lessonScheduleSlotSubjects)
+            .innerJoin(
+              subjects,
+              eq(lessonScheduleSlotSubjects.subjectId, subjects.id),
+            )
+            .where(inArray(lessonScheduleSlotSubjects.scheduleSlotId, slotIds))
+            .orderBy(asc(subjects.name));
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        scheduleId: row.scheduleId,
+        assignmentId: row.assignmentId,
+        registrationId: row.registrationId,
+        registrationSlotId: row.registrationSlotId,
+        dayOfWeek: Number(row.dayOfWeek),
+        startTime: normalizeTime(row.startTime),
+        endTime: normalizeTime(row.endTime),
+        subjects: subjectRows
+          .filter((subject) => subject.scheduleSlotId === row.id)
+          .map((subject) => ({ id: subject.id, name: subject.name })),
+        student: {
+          id: row.studentId,
+          name: row.studentName,
+          gradeName: row.gradeName,
+          levelName: row.levelName,
+        },
+        tutor: { id: row.tutorId, name: row.tutorName },
+        isActive: row.isActive,
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+}

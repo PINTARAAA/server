@@ -63,6 +63,22 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/tutors/{userId}'].patch).toBeDefined();
         expect(res.body.paths['/tutors/{userId}/subjects'].put).toBeDefined();
         expect(res.body.paths['/tutors/{userId}/availability'].put).toBeDefined();
+        expect(res.body.paths['/registrations/{registrationId}/schedule-slots/{slotId}/candidates'].get).toBeDefined();
+        expect(res.body.paths['/registrations/{registrationId}/schedule-slots/{slotId}/offers'].post).toBeDefined();
+        expect(res.body.paths['/schedules'].get).toBeDefined();
+        expect(res.body.paths['/offers'].get).toBeDefined();
+        expect(res.body.paths['/offers/{id}'].get).toBeDefined();
+        expect(res.body.paths['/offers/{id}/accept'].post).toBeDefined();
+        expect(res.body.paths['/offers/{id}/reject'].post).toBeDefined();
+        expect(res.body.paths['/assignments/{assignmentId}/sessions'].post).toBeDefined();
+        expect(res.body.paths['/assignments/{assignmentId}/schedule'].get).toBeDefined();
+        expect(res.body.paths['/sessions'].get).toBeDefined();
+        expect(res.body.paths['/sessions/{id}'].get).toBeDefined();
+        expect(res.body.paths['/sessions/{id}/schedule'].patch).toBeDefined();
+        expect(res.body.paths['/sessions/{id}/attendance'].patch).toBeDefined();
+        expect(res.body.paths['/reports/student-billing'].get).toBeDefined();
+        expect(res.body.paths['/reports/tutor-honor'].get).toBeDefined();
+        expect(res.body.paths['/reports/my-billing'].get).toBeDefined();
       });
   });
 
@@ -91,6 +107,20 @@ describe('AppController (e2e)', () => {
 
   it('protects tutor admin list with authentication', () => {
     return request(app.getHttpServer()).get('/tutors').expect(401);
+  });
+
+  it('protects matching endpoints with authentication', () => {
+    return request(app.getHttpServer())
+      .get('/offers')
+      .expect(401);
+  });
+
+  it('protects session endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/sessions').expect(401);
+  });
+
+  it('protects report endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/reports/student-billing').expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

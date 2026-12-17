@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
 import {
@@ -16,9 +16,13 @@ import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
+  educationLevelTariffs,
   grades,
+  lessonScheduleSlots,
+  lessonSchedules,
+  registrationScheduleSlotSubjects,
   registrationScheduleSlots,
-  registrationSubjects,
+  studentAssignments,
   studentRegistrations,
   students,
   subjects,
@@ -26,7 +30,10 @@ import {
   users,
 } from '../../infrastructure/database/schema/index.js';
 import type { CreateRegistrationDto } from './dto/create-registration.dto.js';
-import type { ListRegistrationsQueryDto } from './dto/list-registrations-query.dto.js';
+import type {
+  ListRegistrationsQueryDto,
+  RegistrationWorkflowStatus,
+} from './dto/list-registrations-query.dto.js';
 import type { RejectRegistrationDto } from './dto/reject-registration.dto.js';
 import type {
   RegistrationDetailDto,
@@ -44,19 +51,28 @@ type RegistrationContext = {
   parent: typeof users.$inferSelect;
 };
 
-type SubjectRow = { id: string; code: string; name: string };
+type SubjectDto = { id: string; code: string; name: string };
 
 type ScheduleSlotRow = {
   id: string;
   dayOfWeek: number;
   startTime: string;
   endTime: string;
+  subjects: SubjectDto[];
+  tutor: { id: string; name: string } | null;
 };
 
 type ScheduleSlotInput = {
   dayOfWeek: number;
   startTime: string;
+  subjectIds: string[];
+};
+
+type PreparedSlot = {
+  dayOfWeek: number;
+  startTime: string;
   endTime: string;
+  subjectIds: string[];
 };
 
 function toIso(value: Date | string): string {
@@ -73,8 +89,30 @@ function formatTime(value: string): string {
   return value.slice(0, 5);
 }
 
+function timeToMinutes(value: string): number {
+  const [hours, minutes] = formatTime(value).split(':').map(Number);
+  return (hours ?? 0) * 60 + (minutes ?? 0);
+}
+
+function formatMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
 function toNumber(value: string | number): number {
   return Number(value);
+}
+
+function computeWorkflowStatus(
+  status: string,
+  totalSlots: number,
+  plottedSlots: number,
+): RegistrationWorkflowStatus {
+  if (status === 'PENDING') return 'PENDING_VERIFICATION';
+  if (status === 'REJECTED') return 'REJECTED';
+  if (totalSlots > 0 && plottedSlots >= totalSlots) return 'COMPLETED';
+  return 'TUTOR_OFFERING';
 }
 
 @Injectable()
@@ -97,8 +135,9 @@ export class RegistrationsService {
       }
 
       const { level } = await this.getGradeWithLevel(tx, dto.student.gradeId);
-      await this.validateSubjectsForLevel(tx, dto.subjects, level.id);
-      this.validateSchedule(dto.scheduleSlots, dto.sessionsPerWeek);
+      const durationMinutes = await this.resolveDurationMinutes(tx, level.id);
+      const slots = this.prepareSlots(dto.scheduleSlots, durationMinutes);
+      await this.validateSlotsSubjectsForLevel(tx, slots, level.id);
 
       const now = new Date();
       const [student] = await tx
@@ -128,7 +167,7 @@ export class RegistrationsService {
         .values({
           studentId: student.id,
           status: isAdmin ? 'VERIFIED' : 'PENDING',
-          sessionsPerWeek: dto.sessionsPerWeek,
+          sessionsPerWeek: slots.length,
           reviewedBy: isAdmin ? user.id : null,
           reviewedAt: isAdmin ? now : null,
           submittedAt: now,
@@ -141,21 +180,7 @@ export class RegistrationsService {
         throw new BadRequestException('Gagal membuat pendaftaran');
       }
 
-      await tx.insert(registrationSubjects).values(
-        dto.subjects.map((subjectId) => ({
-          registrationId: registration.id,
-          subjectId,
-        })),
-      );
-
-      await tx.insert(registrationScheduleSlots).values(
-        dto.scheduleSlots.map((slot) => ({
-          registrationId: registration.id,
-          dayOfWeek: slot.dayOfWeek,
-          startTime: slot.startTime,
-          endTime: slot.endTime,
-        })),
-      );
+      await this.insertSlots(tx, registration.id, slots, now);
 
       return registration.id;
     });
@@ -167,12 +192,38 @@ export class RegistrationsService {
     user: AuthUser,
     query: ListRegistrationsQueryDto,
   ): Promise<PaginatedResult<RegistrationSummaryDto>> {
+    const totalSlotsSql = sql<number>`(
+      select count(*)::int
+      from ${registrationScheduleSlots}
+      where ${registrationScheduleSlots.registrationId} = ${studentRegistrations.id}
+    )`;
+    const plottedSlotsSql = sql<number>`(
+      select count(distinct ${lessonScheduleSlots.registrationSlotId})::int
+      from ${lessonScheduleSlots}
+      inner join ${lessonSchedules}
+        on ${lessonSchedules.id} = ${lessonScheduleSlots.scheduleId}
+      inner join ${studentAssignments}
+        on ${studentAssignments.id} = ${lessonSchedules.assignmentId}
+      where ${studentAssignments.registrationId} = ${studentRegistrations.id}
+        and ${lessonScheduleSlots.isActive} = true
+        and ${lessonSchedules.isActive} = true
+    )`;
+    const workflowStatusSql = sql<RegistrationWorkflowStatus>`case
+      when ${studentRegistrations.status} = 'PENDING' then 'PENDING_VERIFICATION'
+      when ${studentRegistrations.status} = 'REJECTED' then 'REJECTED'
+      when ${totalSlotsSql} > 0 and ${plottedSlotsSql} >= ${totalSlotsSql} then 'COMPLETED'
+      else 'TUTOR_OFFERING'
+    end`;
+
     const conditions: SQL[] = [];
     if (user.role === 'PARENT') {
       conditions.push(eq(students.parentId, user.id));
     }
     if (query.status) {
       conditions.push(eq(studentRegistrations.status, query.status));
+    }
+    if (query.workflowStatus) {
+      conditions.push(sql`${workflowStatusSql} = ${query.workflowStatus}`);
     }
     if (query.gradeId) {
       conditions.push(eq(students.gradeId, query.gradeId));
@@ -201,6 +252,7 @@ export class RegistrationsService {
       .select({
         id: studentRegistrations.id,
         status: studentRegistrations.status,
+        workflowStatus: workflowStatusSql,
         sessionsPerWeek: studentRegistrations.sessionsPerWeek,
         studentId: students.id,
         studentName: students.name,
@@ -242,6 +294,7 @@ export class RegistrationsService {
       data: rows.map((row) => ({
         id: row.id,
         status: row.status,
+        workflowStatus: row.workflowStatus,
         sessionsPerWeek: Number(row.sessionsPerWeek),
         studentId: row.studentId,
         studentName: row.studentName,
@@ -290,40 +343,30 @@ export class RegistrationsService {
 
       const finalGradeId = dto.student?.gradeId ?? context.student.gradeId;
       const gradeChanged = finalGradeId !== context.student.gradeId;
-      const finalSessions =
-        dto.sessionsPerWeek ?? Number(context.registration.sessionsPerWeek);
-      const subjectsProvided = dto.subjects != null;
       const slotsProvided = dto.scheduleSlots != null;
+      const finalLevel = gradeChanged
+        ? (await this.getGradeWithLevel(tx, finalGradeId)).level
+        : context.level;
 
-      const currentSubjectRows = await tx
-        .select({ subjectId: registrationSubjects.subjectId })
-        .from(registrationSubjects)
-        .where(eq(registrationSubjects.registrationId, id));
-      const finalSubjects = subjectsProvided
-        ? dto.subjects!
-        : currentSubjectRows.map((row) => row.subjectId);
+      const currentSlots = slotsProvided
+        ? []
+        : await this.loadSlotInputs(tx, id);
 
-      if (gradeChanged || subjectsProvided) {
-        let levelId = context.level.id;
-        if (gradeChanged) {
-          const { level } = await this.getGradeWithLevel(tx, finalGradeId);
-          levelId = level.id;
-        }
-        await this.validateSubjectsForLevel(tx, finalSubjects, levelId);
+      const finalSlotInputs: ScheduleSlotInput[] = slotsProvided
+        ? dto.scheduleSlots!
+        : currentSlots;
+
+      let preparedSlots: PreparedSlot[] | null = null;
+      if (slotsProvided || gradeChanged) {
+        const durationMinutes = await this.resolveDurationMinutes(tx, finalLevel.id);
+        preparedSlots = this.prepareSlots(finalSlotInputs, durationMinutes);
+        await this.validateSlotsSubjectsForLevel(tx, preparedSlots, finalLevel.id);
       }
 
-      const currentSlotRows: ScheduleSlotInput[] = slotsProvided
-        ? dto.scheduleSlots!
-        : await tx
-            .select({
-              dayOfWeek: registrationScheduleSlots.dayOfWeek,
-              startTime: registrationScheduleSlots.startTime,
-              endTime: registrationScheduleSlots.endTime,
-            })
-            .from(registrationScheduleSlots)
-            .where(eq(registrationScheduleSlots.registrationId, id));
-
-      this.validateSchedule(currentSlotRows, finalSessions);
+      const finalSessions = finalSlotInputs.length;
+      if (finalSessions < 1 || finalSessions > 7) {
+        throw new BadRequestException('Jumlah slot jadwal harus 1 sampai 7');
+      }
 
       const now = new Date();
       const studentUpdates: Partial<typeof students.$inferInsert> = {
@@ -366,30 +409,37 @@ export class RegistrationsService {
         })
         .where(eq(studentRegistrations.id, id));
 
-      if (subjectsProvided) {
-        await tx
-          .delete(registrationSubjects)
-          .where(eq(registrationSubjects.registrationId, id));
-        await tx.insert(registrationSubjects).values(
-          finalSubjects.map((subjectId) => ({
-            registrationId: id,
-            subjectId,
-          })),
-        );
-      }
-
-      if (slotsProvided) {
+      if (slotsProvided && preparedSlots) {
         await tx
           .delete(registrationScheduleSlots)
           .where(eq(registrationScheduleSlots.registrationId, id));
-        await tx.insert(registrationScheduleSlots).values(
-          currentSlotRows.map((slot) => ({
-            registrationId: id,
-            dayOfWeek: slot.dayOfWeek,
-            startTime: slot.startTime,
-            endTime: slot.endTime,
-          })),
-        );
+        await this.insertSlots(tx, id, preparedSlots, now);
+      } else if (preparedSlots) {
+        const existing = await tx
+          .select({
+            id: registrationScheduleSlots.id,
+            dayOfWeek: registrationScheduleSlots.dayOfWeek,
+            startTime: registrationScheduleSlots.startTime,
+          })
+          .from(registrationScheduleSlots)
+          .where(eq(registrationScheduleSlots.registrationId, id))
+          .orderBy(
+            asc(registrationScheduleSlots.dayOfWeek),
+            asc(registrationScheduleSlots.startTime),
+          );
+        for (const slot of existing) {
+          const match = preparedSlots.find(
+            (candidate) =>
+              candidate.dayOfWeek === slot.dayOfWeek &&
+              candidate.startTime === formatTime(slot.startTime),
+          );
+          if (match) {
+            await tx
+              .update(registrationScheduleSlots)
+              .set({ endTime: match.endTime, updatedAt: now })
+              .where(eq(registrationScheduleSlots.id, slot.id));
+          }
+        }
       }
     });
 
@@ -486,6 +536,162 @@ export class RegistrationsService {
     return this.loadDetail(id);
   }
 
+  private async insertSlots(
+    tx: Pick<DrizzleDB, 'insert'>,
+    registrationId: string,
+    slots: PreparedSlot[],
+    now: Date,
+  ): Promise<void> {
+    for (const slot of slots) {
+      const [created] = await tx
+        .insert(registrationScheduleSlots)
+        .values({
+          registrationId,
+          dayOfWeek: slot.dayOfWeek,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: registrationScheduleSlots.id });
+      if (!created) {
+        throw new BadRequestException('Gagal membuat slot jadwal');
+      }
+      await tx.insert(registrationScheduleSlotSubjects).values(
+        slot.subjectIds.map((subjectId) => ({
+          slotId: created.id,
+          subjectId,
+        })),
+      );
+    }
+  }
+
+  private async resolveDurationMinutes(
+    db: DbReader,
+    levelId: string,
+  ): Promise<number> {
+    const today = new Date().toISOString().slice(0, 10);
+    const [tariff] = await db
+      .select({ sessionDurationMinutes: educationLevelTariffs.sessionDurationMinutes })
+      .from(educationLevelTariffs)
+      .where(
+        and(
+          eq(educationLevelTariffs.levelId, levelId),
+          lte(educationLevelTariffs.effectiveFrom, today),
+        ),
+      )
+      .orderBy(desc(educationLevelTariffs.effectiveFrom))
+      .limit(1);
+
+    if (!tariff) {
+      throw new ConflictException(
+        'Tarif jenjang untuk tanggal berjalan belum tersedia',
+      );
+    }
+    return Number(tariff.sessionDurationMinutes);
+  }
+
+  private prepareSlots(
+    inputs: ScheduleSlotInput[],
+    durationMinutes: number,
+  ): PreparedSlot[] {
+    if (inputs.length < 1 || inputs.length > 7) {
+      throw new BadRequestException('Jumlah slot jadwal harus 1 sampai 7');
+    }
+
+    const prepared: PreparedSlot[] = inputs.map((slot) => {
+      if (
+        !Number.isInteger(slot.dayOfWeek) ||
+        slot.dayOfWeek < 1 ||
+        slot.dayOfWeek > 7
+      ) {
+        throw new BadRequestException('dayOfWeek harus di antara 1 dan 7');
+      }
+      if (!slot.subjectIds || slot.subjectIds.length === 0) {
+        throw new BadRequestException('Setiap slot wajib memiliki minimal 1 mapel');
+      }
+      const start = timeToMinutes(slot.startTime);
+      const end = start + durationMinutes;
+      if (end >= 24 * 60) {
+        throw new BadRequestException(
+          'Slot jadwal melewati batas 24:00 berdasarkan durasi jenjang',
+        );
+      }
+      return {
+        dayOfWeek: slot.dayOfWeek,
+        startTime: formatTime(slot.startTime),
+        endTime: formatMinutes(end),
+        subjectIds: slot.subjectIds,
+      };
+    });
+
+    for (let i = 0; i < prepared.length; i += 1) {
+      for (let j = i + 1; j < prepared.length; j += 1) {
+        const a = prepared[i]!;
+        const b = prepared[j]!;
+        if (a.dayOfWeek !== b.dayOfWeek) continue;
+        const aStart = timeToMinutes(a.startTime);
+        const aEnd = timeToMinutes(a.endTime);
+        const bStart = timeToMinutes(b.startTime);
+        const bEnd = timeToMinutes(b.endTime);
+        if (aStart < bEnd && bStart < aEnd) {
+          throw new BadRequestException(
+            'Slot jadwal tidak boleh overlap pada hari yang sama',
+          );
+        }
+      }
+    }
+
+    return prepared;
+  }
+
+  private async validateSlotsSubjectsForLevel(
+    db: DbReader,
+    slots: PreparedSlot[],
+    levelId: string,
+  ): Promise<void> {
+    const subjectIds = [...new Set(slots.flatMap((slot) => slot.subjectIds))];
+    if (subjectIds.length === 0) {
+      throw new BadRequestException('Setiap slot wajib memiliki minimal 1 mapel');
+    }
+    await this.validateSubjectsForLevel(db, subjectIds, levelId);
+  }
+
+  private async loadSlotInputs(db: DbReader, registrationId: string): Promise<ScheduleSlotInput[]> {
+    const slots = await db
+      .select({
+        id: registrationScheduleSlots.id,
+        dayOfWeek: registrationScheduleSlots.dayOfWeek,
+        startTime: registrationScheduleSlots.startTime,
+      })
+      .from(registrationScheduleSlots)
+      .where(eq(registrationScheduleSlots.registrationId, registrationId))
+      .orderBy(
+        asc(registrationScheduleSlots.dayOfWeek),
+        asc(registrationScheduleSlots.startTime),
+      );
+    if (slots.length === 0) return [];
+    const subjectRows = await db
+      .select({
+        slotId: registrationScheduleSlotSubjects.slotId,
+        subjectId: registrationScheduleSlotSubjects.subjectId,
+      })
+      .from(registrationScheduleSlotSubjects)
+      .innerJoin(
+        registrationScheduleSlots,
+        eq(registrationScheduleSlotSubjects.slotId, registrationScheduleSlots.id),
+      )
+      .where(eq(registrationScheduleSlots.registrationId, registrationId));
+
+    return slots.map((slot) => ({
+      dayOfWeek: Number(slot.dayOfWeek),
+      startTime: formatTime(slot.startTime),
+      subjectIds: subjectRows
+        .filter((row) => row.slotId === slot.id)
+        .map((row) => row.subjectId),
+    }));
+  }
+
   private async ensureParentActive(
     db: DbReader,
     userId: string,
@@ -578,38 +784,6 @@ export class RegistrationsService {
     }
   }
 
-  private validateSchedule(
-    slots: ScheduleSlotInput[],
-    sessionsPerWeek: number,
-  ): void {
-    if (
-      !Number.isInteger(sessionsPerWeek) ||
-      sessionsPerWeek < 1 ||
-      sessionsPerWeek > 7
-    ) {
-      throw new BadRequestException('sessionsPerWeek harus di antara 1 dan 7');
-    }
-    if (slots.length < sessionsPerWeek) {
-      throw new BadRequestException(
-        `Jumlah slot jadwal minimal ${sessionsPerWeek} sesuai sessionsPerWeek`,
-      );
-    }
-    for (const slot of slots) {
-      if (
-        !Number.isInteger(slot.dayOfWeek) ||
-        slot.dayOfWeek < 1 ||
-        slot.dayOfWeek > 7
-      ) {
-        throw new BadRequestException('dayOfWeek harus di antara 1 dan 7');
-      }
-      if (slot.endTime <= slot.startTime) {
-        throw new BadRequestException(
-          'Waktu selesai harus lebih besar dari waktu mulai',
-        );
-      }
-    }
-  }
-
   private async getRegistrationStudentContext(
     db: DbReader,
     id: string,
@@ -635,7 +809,7 @@ export class RegistrationsService {
   }
 
   private async loadDetail(id: string): Promise<RegistrationDetailDto> {
-    const [contextRows, subjectRows, slotRows] = await Promise.all([
+    const [contextRows, slotRows, subjectRows, tutorRows] = await Promise.all([
       this.db
         .select({
           registration: studentRegistrations,
@@ -653,16 +827,6 @@ export class RegistrationsService {
         .limit(1),
       this.db
         .select({
-          id: subjects.id,
-          code: subjects.code,
-          name: subjects.name,
-        })
-        .from(registrationSubjects)
-        .innerJoin(subjects, eq(registrationSubjects.subjectId, subjects.id))
-        .where(eq(registrationSubjects.registrationId, id))
-        .orderBy(asc(subjects.name)),
-      this.db
-        .select({
           id: registrationScheduleSlots.id,
           dayOfWeek: registrationScheduleSlots.dayOfWeek,
           startTime: registrationScheduleSlots.startTime,
@@ -675,6 +839,47 @@ export class RegistrationsService {
           asc(registrationScheduleSlots.startTime),
           asc(registrationScheduleSlots.id),
         ),
+      this.db
+        .select({
+          slotId: registrationScheduleSlotSubjects.slotId,
+          id: subjects.id,
+          code: subjects.code,
+          name: subjects.name,
+        })
+        .from(registrationScheduleSlotSubjects)
+        .innerJoin(
+          registrationScheduleSlots,
+          eq(registrationScheduleSlotSubjects.slotId, registrationScheduleSlots.id),
+        )
+        .innerJoin(
+          subjects,
+          eq(registrationScheduleSlotSubjects.subjectId, subjects.id),
+        )
+        .where(eq(registrationScheduleSlots.registrationId, id))
+        .orderBy(asc(subjects.name)),
+      this.db
+        .select({
+          slotId: lessonScheduleSlots.registrationSlotId,
+          tutorId: users.id,
+          tutorName: users.name,
+        })
+        .from(lessonScheduleSlots)
+        .innerJoin(
+          lessonSchedules,
+          eq(lessonScheduleSlots.scheduleId, lessonSchedules.id),
+        )
+        .innerJoin(
+          studentAssignments,
+          eq(lessonSchedules.assignmentId, studentAssignments.id),
+        )
+        .innerJoin(users, eq(studentAssignments.tutorId, users.id))
+        .where(
+          and(
+            eq(studentAssignments.registrationId, id),
+            eq(lessonScheduleSlots.isActive, true),
+            eq(lessonSchedules.isActive, true),
+          ),
+        ),
     ]);
 
     const context = contextRows[0];
@@ -682,22 +887,45 @@ export class RegistrationsService {
       throw new NotFoundException('Pendaftaran tidak ditemukan');
     }
 
-    return this.mapDetail(
-      context,
-      subjectRows as SubjectRow[],
-      slotRows as ScheduleSlotRow[],
-    );
+    const tutorBySlot = new Map<string, { id: string; name: string }>();
+    for (const row of tutorRows) {
+      if (!tutorBySlot.has(row.slotId)) {
+        tutorBySlot.set(row.slotId, { id: row.tutorId, name: row.tutorName });
+      }
+    }
+
+    const formattedSlots: ScheduleSlotRow[] = slotRows.map((slot) => ({
+      id: slot.id,
+      dayOfWeek: Number(slot.dayOfWeek),
+      startTime: formatTime(slot.startTime),
+      endTime: formatTime(slot.endTime),
+      subjects: subjectRows
+        .filter((subject) => subject.slotId === slot.id)
+        .map((subject) => ({
+          id: subject.id,
+          code: subject.code,
+          name: subject.name,
+        })),
+      tutor: tutorBySlot.get(slot.id) ?? null,
+    }));
+
+    return this.mapDetail(context, formattedSlots);
   }
 
   private mapDetail(
     context: RegistrationContext,
-    subjectRows: SubjectRow[],
     slotRows: ScheduleSlotRow[],
   ): RegistrationDetailDto {
     const { registration, student, grade, level, parent } = context;
+    const plottedSlots = slotRows.filter((slot) => slot.tutor !== null).length;
     return {
       id: registration.id,
       status: registration.status,
+      workflowStatus: computeWorkflowStatus(
+        registration.status,
+        slotRows.length,
+        plottedSlots,
+      ),
       sessionsPerWeek: Number(registration.sessionsPerWeek),
       rejectionReason: registration.rejectionReason ?? null,
       reviewedBy: registration.reviewedBy ?? null,
@@ -733,17 +961,7 @@ export class RegistrationsService {
         longitude: toNumber(student.longitude),
         identityNotes: student.identityNotes ?? null,
       },
-      subjects: subjectRows.map((subject) => ({
-        id: subject.id,
-        code: subject.code,
-        name: subject.name,
-      })),
-      scheduleSlots: slotRows.map((slot) => ({
-        id: slot.id,
-        dayOfWeek: Number(slot.dayOfWeek),
-        startTime: formatTime(slot.startTime),
-        endTime: formatTime(slot.endTime),
-      })),
+      scheduleSlots: slotRows,
     };
   }
 }

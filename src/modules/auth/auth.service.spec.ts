@@ -24,7 +24,7 @@ describe('AuthService (validation paths)', () => {
     const service = new AuthService(db, jwtService, createConfig(), mail);
 
     await expect(
-      service.register({ name: 'Parent', password: 'password123' }),
+      service.register({ name: 'Parent', password: 'password123' } as never),
     ).rejects.toThrow(BadRequestException);
   });
 
