@@ -54,6 +54,15 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/registrations/{id}/resubmit'].post).toBeDefined();
         expect(res.body.paths['/registrations/{id}/verify'].post).toBeDefined();
         expect(res.body.paths['/registrations/{id}/reject'].post).toBeDefined();
+        expect(res.body.paths['/tutors/me'].get).toBeDefined();
+        expect(res.body.paths['/tutors/me'].patch).toBeDefined();
+        expect(res.body.paths['/tutors/me/subjects'].put).toBeDefined();
+        expect(res.body.paths['/tutors/me/availability'].put).toBeDefined();
+        expect(res.body.paths['/tutors'].get).toBeDefined();
+        expect(res.body.paths['/tutors/{userId}'].get).toBeDefined();
+        expect(res.body.paths['/tutors/{userId}'].patch).toBeDefined();
+        expect(res.body.paths['/tutors/{userId}/subjects'].put).toBeDefined();
+        expect(res.body.paths['/tutors/{userId}/availability'].put).toBeDefined();
       });
   });
 
@@ -74,6 +83,14 @@ describe('AppController (e2e)', () => {
 
   it('protects registration creation with authentication', () => {
     return request(app.getHttpServer()).post('/registrations').send({}).expect(401);
+  });
+
+  it('protects tutor endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/tutors/me').expect(401);
+  });
+
+  it('protects tutor admin list with authentication', () => {
+    return request(app.getHttpServer()).get('/tutors').expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

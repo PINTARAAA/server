@@ -29,6 +29,20 @@
       "when": 1797515076746,
       "tag": "0003_yellow_enchantress",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797522529649,
+      "tag": "0004_loose_wrecker",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797522537108,
+      "tag": "0005_backfill-tutor-profiles",
+      "breakpoints": true
     }
   ]
 }

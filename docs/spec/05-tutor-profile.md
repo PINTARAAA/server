@@ -1,6 +1,6 @@
 # 05 — Profil Tutor
 
-**Status:** Planned
+**Status:** Implemented
 **Fase:** 3
 **Rujukan PRD:** Bagian 6
 
@@ -177,6 +177,26 @@ TutorProfileDetail {
 - Modul Pencocokan memakai `tutor_subjects` untuk kecocokan mapel–jenjang, `tutor_availabilities` untuk kecocokan waktu, dan koordinat `tutor_profiles` untuk perhitungan jarak terhadap lokasi siswa.
 - Akun tutor `SUSPENDED` tidak boleh muncul sebagai kandidat maupun menerima tawaran.
 
+### 6.1 Bentuk `TutorSummary` (item `GET /tutors`)
+
+```ts
+TutorSummary {
+  userId: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  status: 'ACTIVE' | 'SUSPENDED';
+  bio: string | null;
+  subjectCount: number;
+  availabilityCount: number;
+  hasLocation: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+Query `GET /tutors` juga mendukung `sortBy`: `name`, `email`, `phone`, `status`, `createdAt`, `updatedAt` (default `createdAt desc`).
+
 ## 7. Test yang Disyaratkan
 
 - Pembuatan user `TUTOR` oleh Admin otomatis membuat `tutor_profiles`.
@@ -185,3 +205,30 @@ TutorProfileDetail {
 - Validasi overlap slot ketersediaan.
 - Penggantian seluruh daftar kemampuan ajar dan ketersediaan bersifat atomik.
 - Admin dapat mengelola profil semua tutor.
+
+
+## 8. File Implementasi
+
+- `src/infrastructure/database/schema/tutor-profile.ts`
+- `src/infrastructure/database/schema/index.ts`
+- `src/infrastructure/database/migrations/0004_loose_wrecker.sql`
+- `src/infrastructure/database/migrations/0005_backfill-tutor-profiles.sql`
+- `src/modules/users/users.service.ts`
+- `src/modules/users/users.service.spec.ts`
+- `src/modules/tutors/tutors.module.ts`
+- `src/modules/tutors/tutors.controller.ts`
+- `src/modules/tutors/tutors.service.ts`
+- `src/modules/tutors/tutors.spec.ts`
+- `src/modules/tutors/dto/update-tutor-profile.dto.ts`
+- `src/modules/tutors/dto/replace-tutor-subjects.dto.ts`
+- `src/modules/tutors/dto/replace-tutor-availability.dto.ts`
+- `src/modules/tutors/dto/list-tutors-query.dto.ts`
+- `src/modules/tutors/dto/tutor-response.dto.ts`
+- `src/app.module.ts`
+
+Catatan implementasi:
+
+- Kemampuan ajar memakai jenjang (`education_levels`), bukan kelas (`grades`).
+- Nama, email, dan telepon tutor read-only pada profil tutor.
+- `GET /tutors/me` melakukan lazy-create baris `tutor_profiles` bila belum ada.
+- Format jam request/response memakai `HH:mm`.

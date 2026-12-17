@@ -12,7 +12,12 @@ import { toPublicUser, type PublicUser } from '../../common/interfaces/public-us
 import { executePaginatedList } from '../../common/query/list-query.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
-import { sessions, users, type UserStatus } from '../../infrastructure/database/schema/index.js';
+import {
+  sessions,
+  tutorProfiles,
+  users,
+  type UserStatus,
+} from '../../infrastructure/database/schema/index.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { ListUsersQueryDto } from './dto/list-users-query.dto.js';
 
@@ -40,21 +45,29 @@ export class UsersService {
     const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
 
     try {
-      const [created] = await this.db
-        .insert(users)
-        .values({
-          name: dto.name.trim(),
-          email,
-          phone,
-          passwordHash,
-          role: dto.role,
-          status: 'ACTIVE',
-        })
-        .returning();
+      const created = await this.db.transaction(async (tx) => {
+        const [account] = await tx
+          .insert(users)
+          .values({
+            name: dto.name.trim(),
+            email,
+            phone,
+            passwordHash,
+            role: dto.role,
+            status: 'ACTIVE',
+          })
+          .returning();
 
-      if (!created) {
-        throw new BadRequestException('Gagal membuat akun');
-      }
+        if (!account) {
+          throw new BadRequestException('Gagal membuat akun');
+        }
+
+        if (dto.role === 'TUTOR') {
+          await tx.insert(tutorProfiles).values({ userId: account.id });
+        }
+
+        return account;
+      });
       return toPublicUser(created);
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {

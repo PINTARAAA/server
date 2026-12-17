@@ -11,6 +11,7 @@ import { MailModule } from './infrastructure/mail/mail.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { MasterDataModule } from './modules/master-data/master-data.module.js';
 import { RegistrationsModule } from './modules/registrations/registrations.module.js';
+import { TutorsModule } from './modules/tutors/tutors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
@@ -23,6 +24,7 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     MasterDataModule,
     RegistrationsModule,
+    TutorsModule,
   ],
   controllers: [AppController],
   providers: [
