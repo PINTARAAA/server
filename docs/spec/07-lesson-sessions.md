@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 **Fase:** 5
-**Rujukan PRD:** Bagian 9
+**Rujukan PRD:** Bagian 9 & 10
 
 ## 1. Ruang Lingkup
 
@@ -16,6 +16,9 @@
    - Sesi berstatus `PENDING_VERIFICATION` sampai **Tutor dan Wali Murid** sama-sama memverifikasi melalui aplikasi. Setelah keduanya memverifikasi, status menjadi `COMPLETED`.
    - Tagihan Wali Murid dan honor Tutor dihitung hanya dari sesi `COMPLETED`; `PENDING_VERIFICATION`/`ABSENT`/`CANCELLED` tidak ditagihkan dan tidak menghasilkan honor.
    - Pembayaran aktual belum termasuk ruang lingkup.
+3. **Jadwal efektif & permohonan**
+   - Perubahan jadwal, cuti, dan berhenti les diatur di SPEC 09 (`09-permohonan.md`) melalui `schedule_slot_adjustments`; data jadwal rutin dasar (`lesson_schedule_slots`) tidak diubah.
+   - Absensi dan listing jadwal membaca jadwal efektif slot pada tanggal terkait (`resolveEffectiveSchedule`).
 
 ## 2. Data Model
 
@@ -87,9 +90,10 @@ Catatan kejadian sesi les nyata; dibuat saat absensi diisi dari slot jadwal ruti
 | `id` | uuid | PK, default random |
 | `assignment_id` | uuid | Not null, FK `student_assignments.id`, restrict |
 | `schedule_slot_id` | uuid | Nullable, FK `lesson_schedule_slots.id`, set null; asal slot jadwal rutin |
+| `schedule_adjustment_id` | uuid | Nullable, FK `schedule_slot_adjustments.id`, set null; adjustment jadwal efektif yang dipakai saat absensi (null bila memakai pola asal) |
 | `session_date` | date | Not null; tanggal nyata sesi les |
-| `start_time` | time | Not null; snapshot dari slot jadwal rutin |
-| `end_time` | time | Nullable; snapshot dari slot jadwal rutin |
+| `start_time` | time | Not null; snapshot dari jam efektif slot jadwal rutin (atau adjustment) |
+| `end_time` | time | Nullable; snapshot dari jam efektif slot jadwal rutin (atau adjustment) |
 | `status` | `lesson_session_status` | Not null |
 | `material` | text | Nullable; wajib untuk `PENDING_VERIFICATION`/`COMPLETED` |
 | `photo_key` | text | Nullable; key object storage foto dokumentasi |
@@ -122,6 +126,7 @@ Constraint:
 Index:
 - `lesson_sessions_assignment_id_idx(assignment_id)`
 - `lesson_sessions_schedule_slot_id_idx(schedule_slot_id)`
+- `lesson_sessions_schedule_adjustment_id_idx(schedule_adjustment_id)`
 - `lesson_sessions_session_date_idx(session_date)`
 - `lesson_sessions_status_idx(status)`
 
@@ -156,7 +161,8 @@ Aturan turunan:
 - Slot jadwal rutin menyalin `day_of_week`, `start_time`, `end_time`, dan mapel dari slot pendaftaran sebagai snapshot.
 - Jadwal rutin tidak memiliki tanggal mulai, tanggal selesai, atau tanggal occurrence; tidak ada materialisasi `lesson_sessions`.
 - Penerimaan tawaran menolak bentrok waktu aktual dengan slot jadwal rutin aktif lain milik tutor yang sama atau siswa yang sama (`409`).
-- Perubahan/penghentian jadwal rutin dan plotting ulang slot setelah aktif belum termasuk ruang lingkup tahap ini.
+- Perubahan jadwal, cuti, dan penghentian slot setelah aktif diatur melalui permohonan di SPEC 09. Permohonan tidak mengubah baris `lesson_schedule_slots`; efeknya disimpan sebagai `schedule_slot_adjustments` yang dibaca saat resolusi jadwal efektif.
+- Plotting ulang slot setelah tutor berhenti mengajar diatur di SPEC 06 dan SPEC 09 (accepted offer ditandai `superseded`).
 
 ### Pencatatan Sesi dan Absensi
 
@@ -166,13 +172,17 @@ Aturan turunan:
   - Slot harus ada, aktif, dan jadwal rutinnya aktif.
   - Tutor hanya boleh mencatat absensi untuk slot miliknya sendiri; Admin boleh untuk semua slot.
   - Tanggal sesi tidak boleh di masa depan untuk `PRESENT`/`ABSENT`; `CANCELLED` boleh untuk tanggal mendatang.
-  - Hari dari `session_date` harus sesuai `day_of_week` slot.
+  - Resolusi jadwal efektif (`resolveEffectiveSchedule` di SPEC 09) untuk `session_date`:
+    - jika tanggal berada dalam adjustment `LEAVE` atau `TERMINATION` yang aktif → absensi ditolak `409`;
+    - jika tanggal berada dalam adjustment perubahan jadwal (`TEMPORARY_CHANGE`/`PERMANENT_CHANGE`) → hari dan jam efektif memakai `new_day_of_week`/`new_start_time`/`new_end_time`; hari dari `session_date` harus sesuai hari efektif;
+    - jika tidak ada adjustment → hari dan jam efektif memakai pola asal slot.
+  - Hari dari `session_date` harus sesuai hari efektif slot. Jika tidak sesuai → `400`.
   - Tidak boleh membuat record kedua untuk `(schedule_slot_id, session_date)` yang sama (`409`).
 - Permintaan absensi berupa `multipart/form-data` dengan field `sessionDate`, `status` (`PRESENT | ABSENT | CANCELLED`), `material`, dan `photo`.
 - Saat `status = PRESENT`:
   - `material` wajib diisi (trim tidak kosong).
   - Wajib tepat satu `photo` dengan tipe `image/jpeg`, `image/png`, atau `image/webp`, ukuran maksimal 5 MB.
-  - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari slot, menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
+  - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari jadwal efektif, mengisi `schedule_adjustment_id` bila memakai adjustment (null bila pola asal), menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
   - Jika pelaku adalah Tutor, `tutor_verified_by`/`tutor_verified_at` diisi saat itu juga. Jika pelaku adalah Admin, verifikasi Tutor tetap kosong.
   - Jika transaksi database gagal setelah upload, file foto dihapus kembali.
 - Saat `status = ABSENT` atau `CANCELLED`:
@@ -238,8 +248,8 @@ Aturan turunan:
 #### `GET /assignments/:assignmentId/schedule`
 
 - Akses: `ADMIN`, `TUTOR` (hanya jika assignment miliknya).
-- Perilaku: membaca jadwal rutin aktif milik assignment. Tidak membuat/menghapus sesi apa pun.
-- Response `200`: `LessonSchedule` (memuat `isActive` dan `slots` dengan `dayOfWeek`, `startTime`, `endTime`, `subjects`) atau `null` bila belum ada jadwal.
+- Perilaku: membaca jadwal rutin aktif milik assignment. Tidak membuat/menghapus sesi apa pun. Setiap slot menyertakan adjustment `ACTIVE` (upcoming/berjalan) dan status efektif slot.
+- Response `200`: `LessonSchedule` (memuat `isActive` dan `slots` dengan `dayOfWeek`, `startTime`, `endTime`, `subjects`, `adjustments`, `effectiveState`) atau `null` bila belum ada jadwal.
 - Error: `403`, `404`.
 
 Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual; satu-satunya jalur pembentukan jadwal rutin adalah `POST /offers/:id/accept` pada modul Pencocokan & Tawaran.
@@ -247,9 +257,9 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 #### `GET /schedules`
 
 - Akses: `ADMIN` (semua), `TUTOR` (assignment miliknya), `PARENT` (siswa miliknya).
-- Perilaku: membaca seluruh slot jadwal rutin aktif mingguan, tanpa membuat/mengubah sesi.
+- Perilaku: membaca seluruh slot jadwal rutin aktif mingguan, tanpa membuat/mengubah sesi. Slot menyertakan adjustment `ACTIVE` dan status efektif pada tanggal hari ini; slot dengan adjustment `TERMINATION` yang sudah berlaku tidak ditampilkan sebagai aktif efektif.
 - Query: `page`, `limit`, `search`, `dayOfWeek`, `studentId`, `tutorId`.
-- Response `200`: envelope paginasi berisi item slot (`id`, `scheduleId`, `assignmentId`, `registrationId`, `registrationSlotId`, `dayOfWeek`, `startTime`, `endTime`, `subjects`, `student`, `tutor`, `isActive`).
+- Response `200`: envelope paginasi berisi item slot (`id`, `scheduleId`, `assignmentId`, `registrationId`, `registrationSlotId`, `dayOfWeek`, `startTime`, `endTime`, `subjects`, `student`, `tutor`, `isActive`, `adjustments`, `effectiveState`).
 
 ### Catatan sesi, absensi, verifikasi, dan laporan
 
@@ -257,9 +267,9 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 
 - Akses: `ADMIN`, `TUTOR` pemilik assignment slot.
 - Body: `multipart/form-data` dengan `sessionDate` (`YYYY-MM-DD`), `status` (`PRESENT | ABSENT | CANCELLED`), `material` (wajib untuk `PRESENT`), `photo` (wajib 1 file untuk `PRESENT`, maks 5 MB, JPEG/PNG/WebP).
-- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel dan snapshot jam; untuk `PRESENT` menyimpan materi + foto, memberi status `PENDING_VERIFICATION`, dan mengisi verifikasi Tutor bila pelaku Tutor.
+- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel dan snapshot jam efektif; untuk `PRESENT` menyimpan materi + foto, memberi status `PENDING_VERIFICATION`, dan mengisi verifikasi Tutor bila pelaku Tutor.
 - Response `201`: `LessonSession`.
-- Error: `400`, `403`, `404`, `409` (slot nonaktif, duplikat slot+tanggal, tanggal tidak valid, atau data bentrok).
+- Error: `400`, `403`, `404`, `409` (slot nonaktif, tanggal terblokir cuti/berhenti, hari tidak sesuai jadwal efektif, duplikat slot+tanggal, tanggal tidak valid, atau data bentrok).
 
 #### `GET /sessions`
 
@@ -335,6 +345,15 @@ LessonSchedule {
     startTime: string;
     endTime: string;
     subjects: Array<{ id: string; name: string }>;
+    adjustments: ScheduleSlotAdjustment[]; // lihat SPEC 09
+    effectiveState:
+      | 'ACTIVE'
+      | 'CHANGED'
+      | 'ON_LEAVE'
+      | 'STOPPED'
+      | 'UPCOMING_CHANGE'
+      | 'UPCOMING_LEAVE'
+      | 'UPCOMING_TERMINATION';
   }>;
   createdAt: string;
   updatedAt: string;
@@ -348,6 +367,7 @@ LessonSession {
   id: string;
   assignmentId: string;
   scheduleSlotId: string | null;
+  scheduleAdjustmentId: string | null;
   studentId: string;
   studentName: string;
   tutorId: string;
@@ -388,6 +408,8 @@ LessonSession {
 - Satu pendaftaran dapat memiliki beberapa assignment tutor; setiap assignment memiliki jadwal rutin sendiri dan dapat memiliki beberapa slot mingguan.
 - Mapel catatan sesi berasal dari snapshot mapel slot jadwal rutin, bukan dari daftar mapel terpisah di pendaftaran.
 - Foto dokumentasi memakai infrastruktur storage (`STORAGE_DRIVER=local|s3`); modul sesi bergantung pada `StorageModule`.
+- Modul Permohonan (SPEC 09) menulis `schedule_slot_adjustments`, `lesson_requests`, dan `activity_logs`; modul sesi membaca adjustment untuk resolusi jadwal efektif dan mengisi `lesson_sessions.schedule_adjustment_id`.
+- Persetujuan `TERMINATION` oleh Tutor dapat menandai accepted offer `superseded` (SPEC 06/09); slot lama tetap ada tetapi terblokir oleh adjustment `TERMINATION`.
 
 ## 7. Test yang Disyaratkan
 
@@ -407,3 +429,7 @@ LessonSession {
 - Admin tidak dapat menetapkan `COMPLETED` sebelum kedua pihak memverifikasi.
 - Foto hanya dapat diakses pemilik sesi/Admin melalui endpoint terautentikasi; driver local dan S3 sama-sama menyimpan `photo_key` dan menyajikan stream.
 - Laporan hanya menghitung sesi `COMPLETED` dan rentang tanggal inklusif; akses tutor/wali dibatasi data miliknya.
+- Absensi pada tanggal cuti/berhenti aktif ditolak `409`; absensi pada perubahan jadwal sementara memakai hari/jam baru di dalam rentang dan kembali ke pola asal setelah rentang; absensi pada perubahan permanen memakai pola baru seterusnya.
+- Absensi yang memakai adjustment mengisi `schedule_adjustment_id`; sesi pola asal mengisi null.
+- Listing jadwal menampilkan adjustment aktif dan status efektif sesuai tanggal; slot terterminasi tidak tampil sebagai aktif efektif.
+- Sesi sebelum tanggal efektif berhenti tetap sah dan dapat diverifikasi/ditagihkan; sesi sejak tanggal efektif tidak dapat dibuat.

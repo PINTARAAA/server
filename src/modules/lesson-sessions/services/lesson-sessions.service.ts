@@ -65,7 +65,8 @@ import {
   MAX_SESSION_PHOTO_BYTES,
   extensionForPhotoMimeType,
 } from '../session-photo.util.js';
-import { normalizeTime, todayDateOnly } from '../session-schedule.util.js';
+import { todayDateOnly } from '../session-schedule.util.js';
+import { EffectiveScheduleService } from './effective-schedule.service.js';
 
 type DbReader = Pick<DrizzleDB, 'select'>;
 
@@ -117,6 +118,7 @@ export class LessonSessionsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage: StorageService,
+    private readonly effectiveScheduleService: EffectiveScheduleService,
   ) {}
 
   async submitAttendance(
@@ -173,10 +175,22 @@ export class LessonSessionsService {
       throw new ConflictException('Slot jadwal sudah tidak aktif');
     }
 
+    const effectiveSchedule = await this.effectiveScheduleService.resolveForSlotDate(
+      this.db,
+      scheduleSlotId,
+      dto.sessionDate,
+    );
+    if (effectiveSchedule.blocked) {
+      throw new ConflictException(
+        effectiveSchedule.reason === 'LEAVE'
+          ? 'Sesi terblokir karena cuti pada tanggal tersebut'
+          : 'Sesi terblokir karena jadwal les telah berhenti',
+      );
+    }
     if (dto.status !== 'CANCELLED' && dto.sessionDate > todayDateOnly()) {
       throw new ConflictException('Sesi belum dapat dicatat sebelum tanggal sesi berlangsung');
     }
-    if (dayOfWeekFromDateOnly(dto.sessionDate) !== Number(slot.dayOfWeek)) {
+    if (dayOfWeekFromDateOnly(dto.sessionDate) !== effectiveSchedule.dayOfWeek) {
       throw new BadRequestException('Tanggal sesi tidak sesuai dengan hari pada slot jadwal');
     }
 
@@ -230,9 +244,10 @@ export class LessonSessionsService {
           id: sessionId,
           assignmentId: slot.assignmentId,
           scheduleSlotId,
+          scheduleAdjustmentId: effectiveSchedule.adjustmentId,
           sessionDate: dto.sessionDate,
-          startTime: normalizeTime(slot.startTime),
-          endTime: slot.endTime ? normalizeTime(slot.endTime) : null,
+          startTime: effectiveSchedule.startTime,
+          endTime: effectiveSchedule.endTime,
           status,
           material,
           photoKey,
@@ -817,6 +832,7 @@ export class LessonSessionsService {
       id: session.id,
       assignmentId: session.assignmentId,
       scheduleSlotId: session.scheduleSlotId ?? null,
+      scheduleAdjustmentId: session.scheduleAdjustmentId ?? null,
       studentId: student.id,
       studentName: student.name,
       tutorId: tutor.id,

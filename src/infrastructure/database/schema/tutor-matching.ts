@@ -25,6 +25,7 @@ export const tutorOffers = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
     status: offerStatusEnum('status').notNull().default('PENDING'),
+    supersededAt: timestamp('superseded_at', { withTimezone: true }),
     respondedAt: timestamp('responded_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -37,7 +38,7 @@ export const tutorOffers = pgTable(
       .where(sql`${table.status} = 'PENDING'`),
     uniqueIndex('tutor_offers_one_accepted_per_slot')
       .on(table.registrationSlotId)
-      .where(sql`${table.status} = 'ACCEPTED'`),
+      .where(sql`${table.status} = 'ACCEPTED' AND ${table.supersededAt} IS NULL`),
   ],
 );
 

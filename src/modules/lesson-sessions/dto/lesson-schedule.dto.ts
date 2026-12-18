@@ -1,4 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { ScheduleSlotAdjustmentDto } from '../../lesson-requests/dto/lesson-request-response.dto.js';
+import type { EffectiveScheduleState } from '../services/effective-schedule.service.js';
 
 export class LessonScheduleSubjectDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
@@ -26,6 +28,23 @@ export class LessonScheduleSlotDto {
 
   @ApiProperty({ type: [LessonScheduleSubjectDto] })
   subjects!: LessonScheduleSubjectDto[];
+
+  @ApiProperty({ type: [ScheduleSlotAdjustmentDto] })
+  adjustments!: ScheduleSlotAdjustmentDto[];
+
+  @ApiProperty({
+    enum: [
+      'ACTIVE',
+      'CHANGED',
+      'ON_LEAVE',
+      'STOPPED',
+      'UPCOMING_CHANGE',
+      'UPCOMING_LEAVE',
+      'UPCOMING_TERMINATION',
+    ],
+    example: 'ACTIVE',
+  })
+  effectiveState!: EffectiveScheduleState;
 }
 
 export class LessonScheduleDto {

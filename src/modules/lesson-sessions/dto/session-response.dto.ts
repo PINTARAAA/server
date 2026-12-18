@@ -19,6 +19,9 @@ export class LessonSessionDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
   scheduleSlotId!: string | null;
 
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  scheduleAdjustmentId!: string | null;
+
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   studentId!: string;
 

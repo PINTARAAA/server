@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { lessonSessionStatusEnum } from './enums.js';
 import { lessonScheduleSlots } from './lesson-schedules.js';
+import { scheduleSlotAdjustments } from './lesson-requests.js';
 import { educationLevelTariffs, subjects } from './master-data.js';
 import { studentAssignments } from './tutor-matching.js';
 import { users } from './users.js';
@@ -29,6 +30,10 @@ export const lessonSessions = pgTable(
     scheduleSlotId: uuid('schedule_slot_id').references(() => lessonScheduleSlots.id, {
       onDelete: 'set null',
     }),
+    scheduleAdjustmentId: uuid('schedule_adjustment_id').references(
+      () => scheduleSlotAdjustments.id,
+      { onDelete: 'set null' },
+    ),
     sessionDate: date('session_date').notNull(),
     startTime: time('start_time').notNull(),
     endTime: time('end_time'),
@@ -64,6 +69,9 @@ export const lessonSessions = pgTable(
     ),
     index('lesson_sessions_assignment_id_idx').on(table.assignmentId),
     index('lesson_sessions_schedule_slot_id_idx').on(table.scheduleSlotId),
+    index('lesson_sessions_schedule_adjustment_id_idx').on(
+      table.scheduleAdjustmentId,
+    ),
     index('lesson_sessions_session_date_idx').on(table.sessionDate),
     index('lesson_sessions_status_idx').on(table.status),
     uniqueIndex('lesson_sessions_schedule_slot_session_date_unique')

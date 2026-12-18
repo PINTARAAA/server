@@ -16,6 +16,7 @@
 - Satu pendaftaran dapat memiliki beberapa penugasan tutor (satu penugasan per pasangan pendaftaran–tutor). Satu tutor dapat menerima lebih dari satu slot dari siswa yang sama; slot-slot tersebut bergabung ke penugasan dan jadwal rutin yang sama.
 - Penerimaan tawaran tidak membuat `lesson_sessions`; catatan sesi les baru dibuat saat absensi (lihat modul Sesi Les).
 - Penolakan menutup tawaran slot dan Admin dapat memplot slot tersebut ke tutor lain tanpa mengganggu slot lain.
+- Slot yang tutornya berhenti mengajar melalui permohonan `TERMINATION` (SPEC 09) dapat ditawarkan ulang kepada tutor pengganti: accepted offer lama ditandai `superseded_at`, lalu Admin membuat tawaran baru untuk `registration_slot_id` yang sama.
 
 ## 2. Data Model
 
@@ -35,6 +36,7 @@ Satu baris mewakili tawaran untuk satu slot jadwal rutin (`registration_schedule
 | `offered_by` | uuid | Not null, FK `users.id`, restrict |
 | `status` | `offer_status` | Not null, default `PENDING` |
 | `responded_at` | timestamptz | Nullable |
+| `superseded_at` | timestamptz | Nullable; diisi saat accepted offer digantikan karena tutor berhenti mengajar (SPEC 09); null untuk offer normal |
 | `created_at` | timestamptz | Not null, default now |
 | `updated_at` | timestamptz | Not null, default now |
 
@@ -42,11 +44,11 @@ Index:
 - `tutor_offers_registration_slot_id_idx(registration_slot_id)`
 - `tutor_offers_tutor_id_idx(tutor_id)`
 - partial unique index `tutor_offers_one_pending_per_slot` pada `(registration_slot_id)` dengan kondisi `status = 'PENDING'`; memastikan hanya ada satu tawaran menunggu per slot.
-- partial unique index `tutor_offers_one_accepted_per_slot` pada `(registration_slot_id)` dengan kondisi `status = 'ACCEPTED'`; memastikan satu slot hanya diaktifkan ke satu tutor.
+- partial unique index `tutor_offers_one_accepted_per_slot` pada `(registration_slot_id)` dengan kondisi `status = 'ACCEPTED' AND superseded_at IS NULL`; memastikan satu slot hanya memiliki satu accepted offer aktif; accepted offer lama yang sudah `superseded` tetap menjadi riwayat.
 
 Aturan aplikasi:
 - Menolak duplikasi tawaran untuk pasangan `(registration_slot_id, tutor_id)` pada status apa pun agar riwayat tidak berulang.
-- Menolak tawaran baru untuk slot yang sudah memiliki tawaran `ACCEPTED`/jadwal rutin aktif.
+- Menolak tawaran baru untuk slot yang sudah memiliki tawaran `ACCEPTED` yang belum `superseded`/jadwal rutin aktif, kecuali accepted offer lama sudah `superseded` karena tutor berhenti mengajar (SPEC 09).
 - `registration_id` tidak disimpan di `tutor_offers`; diambil dari slot saat query/response.
 
 ### Tabel `student_assignments`
@@ -93,7 +95,7 @@ Urutan kandidat (tingkat kecocokan tertinggi lebih dulu):
 
 ## 4. Aturan Tawaran
 
-- Tawaran dibuat untuk satu slot jadwal rutin milik pendaftaran `VERIFIED`, dan slot belum memiliki tawaran `ACCEPTED`/jadwal rutin aktif.
+- Tawaran dibuat untuk satu slot jadwal rutin milik pendaftaran `VERIFIED`, dan slot belum memiliki tawaran `ACCEPTED` non-superseded/jadwal rutin aktif. Jika accepted offer lama sudah `superseded` (tutor berhenti mengajar), tawaran baru untuk tutor lain diperbolehkan.
 - Tutor yang ditawari harus user role `TUTOR` berstatus `ACTIVE`.
 - Admin dapat memplot slot ke tutor aktif mana pun tanpa harus memenuhi kriteria kecocokan.
 - Satu slot hanya boleh memiliki satu tawaran `PENDING`.
@@ -108,7 +110,8 @@ Urutan kandidat (tingkat kecocokan tertinggi lebih dulu):
     - buat `lesson_schedule_slots` yang menyalin snapshot slot: `registration_slot_id`, `accepted_offer_id`, `day_of_week`, `start_time`, `end_time`, `is_active = true`;
     - salin mapel slot ke `lesson_schedule_slot_subjects`.
   - Tidak membuat `lesson_sessions`.
-  - Jika slot sudah memiliki tawaran `ACCEPTED`/jadwal rutin aktif → `409`.
+  - Jika slot sudah memiliki tawaran `ACCEPTED` non-superseded/jadwal rutin aktif → `409`.
+  - Accept pada offer baru setelah accepted offer lama `superseded` membuat/menambah assignment dan jadwal rutin serta `lesson_schedule_slots` baru; slot lama tetap tersimpan dengan adjustment `TERMINATION` dan tidak dihapus.
   - Jika tutor sudah tidak aktif atau pendaftaran tidak lagi `VERIFIED` → `409`.
 - **Menolak**:
   - Status tawaran menjadi `REJECTED`, `responded_at = now`.
@@ -195,6 +198,7 @@ OfferSummary {
   tutorId: string;
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
   respondedAt: string | null;
+  supersededAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -224,6 +228,8 @@ TutorOfferDetail extends OfferSummary {
 - Penerimaan tawaran slot membuat/menambah `lesson_schedule_slots` pada jadwal rutin assignment (modul Sesi Les); tidak membuat `lesson_sessions`.
 - `student_assignments` menjadi basis jadwal rutin, hak akses tutor, dan catatan sesi les di kemudian hari.
 - Perubahan status akun tutor menjadi `SUSPENDED` harus mencegah tutor menerima tawaran (ditolak `403`/`409`) dan mengeluarkan dari kandidat.
+- Persetujuan permohonan `TERMINATION` oleh Tutor (SPEC 09) mengisi `superseded_at` pada accepted offer slot tersebut dan mencatat activity `TUTOR_OFFER_SUPERSEDED`; hal ini membuka kembali slot pendaftaran untuk ditawarkan ke tutor pengganti.
+- Persetujuan `TERMINATION` oleh Wali Murid tidak mengisi `superseded_at`; slot tidak ditawarkan ulang.
 
 ## 8. Test yang Disyaratkan
 
@@ -236,3 +242,5 @@ TutorOfferDetail extends OfferSummary {
 - Reject memungkinkan Admin memplot slot yang sama ke tutor lain tanpa mengubah slot lain.
 - Tawaran non-`PENDING` tidak dapat diubah; slot yang sudah aktif tidak dapat ditawari lagi.
 - Akses `PARENT` ditolak.
+- Accepted offer yang sudah `superseded` (tutor berhenti mengajar) tidak menghalangi pembuatan tawaran baru untuk registration slot yang sama ke tutor lain; duplikasi `(registration_slot_id, tutor_id)` tetap ditolak.
+- Accept offer pengganti membuat assignment/jadwal rutin/slot baru tanpa menghapus slot lama yang terterminasi; hanya ada satu accepted offer non-superseded per slot.

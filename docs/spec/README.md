@@ -16,6 +16,7 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Pencocokan & tawaran tutor | [`06-tutor-matching.md`](./06-tutor-matching.md) | Implemented | Fase 4 |
 | Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Implemented | Fase 5 |
 | Tagihan bulanan, invoice & honor tutor | [`08-billing.md`](./08-billing.md) | Implemented | Fase 5 |
+| Permohonan perubahan jadwal, cuti, berhenti les & activity log | [`09-permohonan.md`](./09-permohonan.md) | Implemented | Fase 6 |
 
 Arti status:
 

@@ -42,6 +42,13 @@ export class OfferSummaryDto {
   })
   respondedAt!: string | null;
 
+  @ApiProperty({
+    example: '2026-01-01T00:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  supersededAt!: string | null;
+
   @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
   createdAt!: string;
 

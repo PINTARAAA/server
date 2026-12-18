@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import { buildSearchCondition } from '../../../common/query/list-query.js';
@@ -212,6 +212,7 @@ export class OffersService {
           and(
             eq(tutorOffers.registrationSlotId, slotId),
             eq(tutorOffers.status, 'ACCEPTED'),
+            isNull(tutorOffers.supersededAt),
           ),
         )
         .limit(1);
@@ -222,10 +223,15 @@ export class OffersService {
       const [activeSlot] = await tx
         .select({ id: lessonScheduleSlots.id })
         .from(lessonScheduleSlots)
+        .innerJoin(
+          tutorOffers,
+          eq(lessonScheduleSlots.acceptedOfferId, tutorOffers.id),
+        )
         .where(
           and(
             eq(lessonScheduleSlots.registrationSlotId, slotId),
             eq(lessonScheduleSlots.isActive, true),
+            isNull(tutorOffers.supersededAt),
           ),
         )
         .limit(1);
@@ -379,6 +385,7 @@ export class OffersService {
           and(
             eq(tutorOffers.registrationSlotId, slot.id),
             eq(tutorOffers.status, 'ACCEPTED'),
+            isNull(tutorOffers.supersededAt),
           ),
         )
         .limit(1);
@@ -389,10 +396,15 @@ export class OffersService {
       const [activeSlot] = await tx
         .select({ id: lessonScheduleSlots.id })
         .from(lessonScheduleSlots)
+        .innerJoin(
+          tutorOffers,
+          eq(lessonScheduleSlots.acceptedOfferId, tutorOffers.id),
+        )
         .where(
           and(
             eq(lessonScheduleSlots.registrationSlotId, slot.id),
             eq(lessonScheduleSlots.isActive, true),
+            isNull(tutorOffers.supersededAt),
           ),
         )
         .limit(1);
@@ -417,10 +429,15 @@ export class OffersService {
           studentAssignments,
           eq(lessonSchedules.assignmentId, studentAssignments.id),
         )
+        .innerJoin(
+          tutorOffers,
+          eq(lessonScheduleSlots.acceptedOfferId, tutorOffers.id),
+        )
         .where(
           and(
             eq(lessonSchedules.isActive, true),
             eq(lessonScheduleSlots.isActive, true),
+            isNull(tutorOffers.supersededAt),
             or(
               eq(studentAssignments.tutorId, offer.tutorId),
               eq(studentAssignments.registrationId, slot.registrationId),
@@ -631,6 +648,7 @@ export class OffersService {
       scheduleSlotId: context.scheduleSlotId,
       status: offer.status as OfferStatus,
       respondedAt: offer.respondedAt ? toIso(offer.respondedAt) : null,
+      supersededAt: offer.supersededAt ? toIso(offer.supersededAt) : null,
       createdAt: toIso(offer.createdAt),
       updatedAt: toIso(offer.updatedAt),
     };
@@ -718,6 +736,7 @@ export class OffersService {
       scheduleSlotId: assignment?.scheduleSlotId ?? null,
       status: offer.status as OfferStatus,
       respondedAt: offer.respondedAt ? toIso(offer.respondedAt) : null,
+      supersededAt: offer.supersededAt ? toIso(offer.supersededAt) : null,
       createdAt: toIso(offer.createdAt),
       updatedAt: toIso(offer.updatedAt),
       student: {

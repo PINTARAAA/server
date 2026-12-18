@@ -13,6 +13,7 @@ import {
 } from '../../infrastructure/database/schema/index.js';
 import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { LessonSessionsService } from './services/lesson-sessions.service.js';
+import type { EffectiveScheduleService } from './services/effective-schedule.service.js';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
 
@@ -230,10 +231,26 @@ function createStorageMock() {
   return { put, get, delete: del };
 }
 
+function createEffectiveScheduleMock(
+  resolved: Record<string, unknown> = {
+    blocked: false,
+    dayOfWeek: 6,
+    startTime: '15:00',
+    endTime: '16:30',
+    adjustmentId: null,
+    adjustmentKind: null,
+  },
+) {
+  return {
+    resolveForSlotDate: vi.fn(async () => resolved),
+  } as unknown as EffectiveScheduleService;
+}
+
 function buildService(config: {
   selectResults?: unknown[][];
   txSelectResults?: unknown[][];
   txInsertResults?: unknown[][];
+  effectiveScheduleService?: EffectiveScheduleService;
 }) {
   const dbSelect = createSelectMock(config.selectResults ?? []);
   const txSelect = createSelectMock(config.txSelectResults ?? []);
@@ -249,12 +266,16 @@ function buildService(config: {
   );
   const db = { select: dbSelect.select, transaction };
   const storage = createStorageMock();
+  const effectiveScheduleService =
+    config.effectiveScheduleService ?? createEffectiveScheduleMock();
   const service = new LessonSessionsService(
     db as unknown as DrizzleDB,
     storage as unknown as StorageService,
+    effectiveScheduleService,
   );
   return {
     service,
+    effectiveScheduleService,
     db,
     storage,
     transaction,
@@ -817,6 +838,7 @@ describe('LessonSessionsService', () => {
     const service = new LessonSessionsService(
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
+      createEffectiveScheduleMock(),
     );
 
     const result = await service.findAll(adminUser, {
@@ -835,6 +857,7 @@ describe('LessonSessionsService', () => {
     const service = new LessonSessionsService(
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
+      createEffectiveScheduleMock(),
     );
 
     const result = await service.findAll(adminUser, {
@@ -859,11 +882,82 @@ describe('LessonSessionsService', () => {
     const service = new LessonSessionsService(
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
+      createEffectiveScheduleMock(),
     );
 
     await expect(
       service.findAll(adminUser, { sortBy: 'unknown' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects attendance on a date blocked by leave or termination', async () => {
+    const effectiveScheduleService = createEffectiveScheduleMock({
+      blocked: true,
+      reason: 'LEAVE',
+      adjustmentId: 'adj-leave',
+      adjustmentKind: 'LEAVE',
+    });
+    const { service, txInsert } = buildService({
+      selectResults: [[slotRow]],
+      effectiveScheduleService,
+    });
+
+    await expect(
+      service.submitAttendance(
+        tutorUser,
+        'slot-1',
+        { sessionDate: '2026-01-10', status: 'CANCELLED' },
+        undefined,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(txInsert.insert).not.toHaveBeenCalled();
+  });
+
+  it('uses effective schedule day, times, and adjustment id for attendance', async () => {
+    const effectiveScheduleService = createEffectiveScheduleMock({
+      blocked: false,
+      dayOfWeek: 4,
+      startTime: '17:00',
+      endTime: '18:30',
+      adjustmentId: 'adj-1',
+      adjustmentKind: 'TEMPORARY_CHANGE',
+    });
+    const createdSession = sessionRow({
+      sessionDate: '2026-01-08',
+      startTime: '17:00:00',
+      endTime: '18:30:00',
+      scheduleAdjustmentId: 'adj-1',
+    });
+    const { service, txInsert } = buildService({
+      selectResults: [
+        [slotRow],
+        [],
+        [{ subjectId: 'subject-1' }],
+        contextRows({ session: createdSession }),
+        subjectRows,
+      ],
+      txInsertResults: [[], []],
+      effectiveScheduleService,
+    });
+
+    const result = await service.submitAttendance(
+      tutorUser,
+      'slot-1',
+      {
+        sessionDate: '2026-01-08',
+        status: 'PRESENT',
+        material: 'Materi',
+      },
+      jpegFile,
+    );
+
+    expect(txInsert.calls[0]?.values).toMatchObject({
+      scheduleSlotId: 'slot-1',
+      scheduleAdjustmentId: 'adj-1',
+      startTime: '17:00',
+      endTime: '18:30',
+    });
+    expect(result.scheduleAdjustmentId).toBe('adj-1');
   });
 
   it('returns role-aware filter options', async () => {
@@ -879,6 +973,7 @@ describe('LessonSessionsService', () => {
         selectDistinct: dbSelect.selectDistinct,
       } as unknown as DrizzleDB,
       storage as unknown as StorageService,
+      createEffectiveScheduleMock(),
     );
 
     const result = await service.getFilterOptions(adminUser);
@@ -900,6 +995,7 @@ describe('LessonSessionsService', () => {
         selectDistinct: tutorSelect.selectDistinct,
       } as unknown as DrizzleDB,
       storage as unknown as StorageService,
+      createEffectiveScheduleMock(),
     );
 
     const tutorResult = await tutorService.getFilterOptions(tutorUser);

@@ -298,6 +298,74 @@ describe('OffersService', () => {
     );
   });
 
+  it('exposes supersededAt on offer detail', async () => {
+    const supersededAt = new Date('2026-02-01T00:00:00.000Z');
+    const { service } = buildService({
+      txSelectResults: [],
+      selectResults: detailResults({
+        ...offerRow,
+        status: 'ACCEPTED',
+        supersededAt,
+      }),
+    });
+    const result = await service.findOne(tutorUser, 'offer-1');
+    expect(result.supersededAt).toBe(supersededAt.toISOString());
+  });
+
+  it('accepts a replacement offer after the old accepted offer was superseded', async () => {
+    const accepted = {
+      ...offerRow,
+      id: 'offer-2',
+      tutorId: 'tutor-2',
+      status: 'ACCEPTED',
+      respondedAt: now,
+      supersededAt: null,
+    };
+    const { service, insertCalls } = buildService({
+      txSelectResults: [
+        [{ ...offerRow, id: 'offer-2', tutorId: 'tutor-2' }],
+        [{ id: 'tutor-2', status: 'ACTIVE' }],
+        [
+          {
+            id: 'slot-1',
+            registrationId: 'reg-1',
+            dayOfWeek: 1,
+            startTime: '15:00:00',
+            endTime: '16:30:00',
+          },
+        ],
+        [{ id: 'reg-1', status: 'VERIFIED' }],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [{ subjectId: 'subject-1' }],
+      ],
+      txUpdateResults: [[{ id: 'offer-2' }]],
+      txInsertResults: [
+        [{ id: 'assignment-2' }],
+        [{ id: 'schedule-2' }],
+        [{ id: 'schedule-slot-2' }],
+        undefined,
+      ],
+      selectResults: detailResults(accepted),
+    });
+
+    const result = await service.accept(
+      { ...tutorUser, id: 'tutor-2' },
+      'offer-2',
+    );
+    expect(result.status).toBe('ACCEPTED');
+    expect(
+      insertCalls.some(
+        (call) =>
+          call.values.dayOfWeek !== undefined &&
+          call.values.registrationSlotId === 'slot-1',
+      ),
+    ).toBe(true);
+  });
+
   it('rejects accepting other tutor offer and unknown offer', async () => {
     const forbidden = buildService({
       txSelectResults: [[offerRow]],

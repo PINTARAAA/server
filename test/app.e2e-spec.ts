@@ -95,6 +95,16 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/tutor-payouts/my/{id}'].get).toBeDefined();
         expect(res.body.paths['/tutor-payouts/{id}'].get).toBeDefined();
         expect(res.body.paths['/tutor-payouts/{id}/pay'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests'].get).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}'].get).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/accept'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/reject'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/counter-offer'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/cancel'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/approve'].post).toBeDefined();
+        expect(res.body.paths['/lesson-requests/{id}/revoke'].post).toBeDefined();
+        expect(res.body.paths['/activities'].get).toBeDefined();
       });
   });
 
@@ -155,6 +165,11 @@ describe('AppController (e2e)', () => {
 
   it('protects tutor payout endpoints with authentication', () => {
     return request(app.getHttpServer()).get('/tutor-payouts').expect(401);
+  });
+
+  it('protects lesson request and activity endpoints with authentication', async () => {
+    await request(app.getHttpServer()).get('/lesson-requests').expect(401);
+    await request(app.getHttpServer()).get('/activities').expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

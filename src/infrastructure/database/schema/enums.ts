@@ -41,3 +41,73 @@ export type OfferStatus = (typeof offerStatusEnum.enumValues)[number];
 export type LessonSessionStatus = (typeof lessonSessionStatusEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
 export type TutorPayoutStatus = (typeof tutorPayoutStatusEnum.enumValues)[number];
+
+export const lessonRequestTypeEnum = pgEnum('lesson_request_type', [
+  'SCHEDULE_CHANGE',
+  'LEAVE',
+  'LEAVE_CHANGE',
+  'TERMINATION',
+]);
+
+export const lessonRequestStatusEnum = pgEnum('lesson_request_status', [
+  'PENDING_RESPONSE',
+  'PENDING_ADMIN',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+  'EXPIRED',
+]);
+
+export const scheduleChangeModeEnum = pgEnum('schedule_change_mode', [
+  'TEMPORARY',
+  'PERMANENT',
+]);
+
+export const leaveChangeActionEnum = pgEnum('leave_change_action', [
+  'SHORTEN',
+  'CANCEL',
+]);
+
+export const slotAdjustmentKindEnum = pgEnum('slot_adjustment_kind', [
+  'TEMPORARY_CHANGE',
+  'PERMANENT_CHANGE',
+  'LEAVE',
+  'TERMINATION',
+]);
+
+export const slotAdjustmentStatusEnum = pgEnum('slot_adjustment_status', [
+  'ACTIVE',
+  'CANCELLED',
+]);
+
+export const activityActorRoleEnum = pgEnum('activity_actor_role', [
+  'ADMIN',
+  'TUTOR',
+  'PARENT',
+  'SYSTEM',
+]);
+
+export const activityActionEnum = pgEnum('activity_action', [
+  'REQUEST_CREATED',
+  'REQUEST_COUNTER_OFFERED',
+  'REQUEST_ACCEPTED',
+  'REQUEST_REJECTED',
+  'REQUEST_CANCELLED',
+  'REQUEST_EXPIRED',
+  'REQUEST_ADMIN_APPROVED',
+  'REQUEST_ADMIN_REJECTED',
+  'REQUEST_REVOKED',
+  'ADJUSTMENT_CREATED',
+  'ADJUSTMENT_UPDATED',
+  'ADJUSTMENT_CANCELLED',
+  'TUTOR_OFFER_SUPERSEDED',
+]);
+
+export type LessonRequestType = (typeof lessonRequestTypeEnum.enumValues)[number];
+export type LessonRequestStatus = (typeof lessonRequestStatusEnum.enumValues)[number];
+export type ScheduleChangeMode = (typeof scheduleChangeModeEnum.enumValues)[number];
+export type LeaveChangeAction = (typeof leaveChangeActionEnum.enumValues)[number];
+export type SlotAdjustmentKind = (typeof slotAdjustmentKindEnum.enumValues)[number];
+export type SlotAdjustmentStatus = (typeof slotAdjustmentStatusEnum.enumValues)[number];
+export type ActivityActorRole = (typeof activityActorRoleEnum.enumValues)[number];
+export type ActivityAction = (typeof activityActionEnum.enumValues)[number];

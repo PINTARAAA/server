@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../../infrastructure/storage/storage.module.js';
+import { EffectiveScheduleService } from './services/effective-schedule.service.js';
 import { LessonReportsService } from './services/lesson-reports.service.js';
 import { LessonSchedulesService } from './services/lesson-schedules.service.js';
 import { LessonSessionsService } from './services/lesson-sessions.service.js';
@@ -18,6 +19,12 @@ import { SessionsController } from './controllers/sessions.controller.js';
     ReportsController,
     SchedulesController,
   ],
-  providers: [LessonSchedulesService, LessonSessionsService, LessonReportsService],
+  providers: [
+    EffectiveScheduleService,
+    LessonSchedulesService,
+    LessonSessionsService,
+    LessonReportsService,
+  ],
+  exports: [EffectiveScheduleService],
 })
 export class LessonSessionsModule {}

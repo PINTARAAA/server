@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import { LessonSchedulesService } from './services/lesson-schedules.service.js';
+import type { EffectiveScheduleService } from './services/effective-schedule.service.js';
 
 const parentUser: AuthUser = {
   id: 'parent-1',
@@ -39,7 +40,10 @@ function createSelectChain(result: unknown[]) {
   return chain;
 }
 
-function buildService(results: unknown[][]) {
+function buildService(
+  results: unknown[][],
+  effectiveOverride?: EffectiveScheduleService,
+) {
   const chains = results.map((result) => createSelectChain(result));
   let index = 0;
   const select = vi.fn(() => {
@@ -48,8 +52,17 @@ function buildService(results: unknown[][]) {
     if (!chain) throw new Error(`Unexpected select #${index}`);
     return chain;
   });
+  const effectiveScheduleService =
+    effectiveOverride ??
+    ({
+      loadActiveAdjustments: vi.fn(async () => []),
+      computeEffectiveState: vi.fn(() => 'ACTIVE'),
+    } as unknown as EffectiveScheduleService);
   return {
-    service: new LessonSchedulesService({ select } as unknown as DrizzleDB),
+    service: new LessonSchedulesService(
+      { select } as unknown as DrizzleDB,
+      effectiveScheduleService,
+    ),
     chains,
   };
 }
@@ -250,5 +263,111 @@ describe('LessonSchedulesService.findOne', () => {
     await expect(service.findOne(otherParent, 'slot-1')).rejects.toThrow(
       ForbiddenException,
     );
+  });
+});
+
+
+describe('LessonSchedulesService adjustment state', () => {
+  const adjustmentRow = {
+    id: 'adj-1',
+    scheduleSlotId: 'slot-1',
+    requestId: 'req-1',
+    kind: 'TEMPORARY_CHANGE',
+    status: 'ACTIVE',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '2026-01-31',
+    newDayOfWeek: 4,
+    newStartTime: '17:00:00',
+    newEndTime: '18:30:00',
+    cancelledBy: null,
+    cancelledAt: null,
+    cancelReason: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+  };
+
+  function adjustmentEffectiveMock() {
+    return {
+      loadActiveAdjustments: vi.fn(async () => [adjustmentRow]),
+      computeEffectiveState: vi.fn(() => 'CHANGED'),
+    } as unknown as EffectiveScheduleService;
+  }
+
+  it('includes adjustments and effective state in list results', async () => {
+    const { service } = buildService(
+      [
+        [
+          {
+            id: 'slot-1',
+            scheduleId: 'schedule-1',
+            assignmentId: 'assignment-1',
+            registrationId: 'reg-1',
+            registrationSlotId: 'reg-slot-1',
+            dayOfWeek: 1,
+            startTime: '15:00:00',
+            endTime: '16:30:00',
+            studentId: 'student-1',
+            studentName: 'Budi',
+            studentAddress: 'Jl. Merdeka',
+            gradeName: 'Kelas 7',
+            levelName: 'SMP',
+            tutorId: 'tutor-1',
+            tutorName: 'Tutor A',
+            isActive: true,
+          },
+        ],
+        [{ total: 1 }],
+        [],
+      ],
+      adjustmentEffectiveMock(),
+    );
+
+    const result = await service.findAll(parentUser, { page: 1, limit: 20 });
+    expect(result.data[0]).toMatchObject({
+      effectiveState: 'CHANGED',
+      adjustments: [
+        {
+          id: 'adj-1',
+          kind: 'TEMPORARY_CHANGE',
+          newDayOfWeek: 4,
+          newStartTime: '17:00',
+          newEndTime: '18:30',
+        },
+      ],
+    });
+  });
+
+  it('includes adjustments and effective state on assignment schedule', async () => {
+    const { service } = buildService(
+      [
+        [{ id: 'assignment-1', tutorId: 'tutor-1' }],
+        [
+          {
+            id: 'schedule-1',
+            assignmentId: 'assignment-1',
+            isActive: true,
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+          },
+        ],
+        [
+          {
+            id: 'slot-1',
+            registrationSlotId: 'reg-slot-1',
+            dayOfWeek: 1,
+            startTime: '15:00:00',
+            endTime: '16:30:00',
+          },
+        ],
+        [],
+      ],
+      adjustmentEffectiveMock(),
+    );
+
+    const result = await service.getForAssignment(parentUser, 'assignment-1');
+    expect(result?.slots[0]).toMatchObject({
+      effectiveState: 'CHANGED',
+      adjustments: [expect.objectContaining({ id: 'adj-1' })],
+    });
   });
 });
