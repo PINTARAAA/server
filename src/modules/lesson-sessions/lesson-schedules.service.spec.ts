@@ -83,6 +83,45 @@ describe('LessonSchedulesService.findAll', () => {
     });
   });
 
+  it('supports searching schedule slots by subject name', async () => {
+    const { service, chains } = buildService([
+      [],
+      [
+        {
+          id: 'slot-1',
+          scheduleId: 'schedule-1',
+          assignmentId: 'assignment-1',
+          registrationId: 'reg-1',
+          registrationSlotId: 'reg-slot-1',
+          dayOfWeek: 1,
+          startTime: '15:00:00',
+          endTime: '16:30:00',
+          studentId: 'student-1',
+          studentName: 'Budi',
+          gradeName: 'Kelas 7',
+          levelName: 'SMP',
+          tutorId: 'tutor-1',
+          tutorName: 'Tutor A',
+          isActive: true,
+        },
+      ],
+      [{ total: 1 }],
+      [{ scheduleSlotId: 'slot-1', id: 'subject-1', name: 'Matematika' }],
+    ]);
+
+    const result = await service.findAll(parentUser, {
+      page: 1,
+      limit: 20,
+      search: 'Matematika',
+    });
+
+    expect(result.total).toBe(1);
+    expect(result.data[0].subjects).toEqual([
+      { id: 'subject-1', name: 'Matematika' },
+    ]);
+    expect(chains[0].where).toHaveBeenCalled();
+  });
+
   it('rejects tutor filtering another tutor', async () => {
     const { service } = buildService([]);
     const tutorUser: AuthUser = {

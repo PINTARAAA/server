@@ -40,7 +40,7 @@ export interface ExecutePaginatedListParams {
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
 
-function escapeLikePattern(value: string): string {
+export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (match) => `\\${match}`);
 }
 

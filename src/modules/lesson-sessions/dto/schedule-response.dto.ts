@@ -40,6 +40,7 @@ export class ScheduleSlotItemDto {
     example: {
       id: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c',
       name: 'Budi',
+      address: 'Jl. Merdeka No. 1, Surabaya',
       gradeName: 'Kelas 7',
       levelName: 'Sekolah Menengah Pertama',
     },
@@ -47,6 +48,7 @@ export class ScheduleSlotItemDto {
   student!: {
     id: string;
     name: string;
+    address: string;
     gradeName: string;
     levelName: string;
   };

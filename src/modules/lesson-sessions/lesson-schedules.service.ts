@@ -4,10 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, exists, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
-import { buildSearchCondition } from '../../common/query/list-query.js';
+import {
+  buildSearchCondition,
+  escapeLikePattern,
+} from '../../common/query/list-query.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -150,12 +153,34 @@ export class LessonSchedulesService {
       conditions.push(eq(lessonScheduleSlots.dayOfWeek, query.dayOfWeek));
     }
 
+    const keyword = query.search?.trim();
     const searchCondition = buildSearchCondition(query.search, [
       students.name,
       users.name,
     ]);
-    if (searchCondition) {
-      conditions.push(searchCondition);
+    if (keyword) {
+      const pattern = `%${escapeLikePattern(keyword)}%`;
+      const subjectCondition = exists(
+        this.db
+          .select({ scheduleSlotId: lessonScheduleSlotSubjects.scheduleSlotId })
+          .from(lessonScheduleSlotSubjects)
+          .innerJoin(
+            subjects,
+            eq(lessonScheduleSlotSubjects.subjectId, subjects.id),
+          )
+          .where(
+            and(
+              eq(
+                lessonScheduleSlotSubjects.scheduleSlotId,
+                lessonScheduleSlots.id,
+              ),
+              ilike(subjects.name, pattern),
+            ),
+          ),
+      );
+      conditions.push(
+        searchCondition ? (or(searchCondition, subjectCondition) ?? subjectCondition) : subjectCondition,
+      );
     }
 
     const where = and(...conditions);
@@ -174,6 +199,7 @@ export class LessonSchedulesService {
         endTime: lessonScheduleSlots.endTime,
         studentId: students.id,
         studentName: students.name,
+        studentAddress: students.address,
         gradeName: grades.name,
         levelName: educationLevels.name,
         tutorId: users.id,
@@ -267,6 +293,7 @@ export class LessonSchedulesService {
         student: {
           id: row.studentId,
           name: row.studentName,
+          address: row.studentAddress,
           gradeName: row.gradeName,
           levelName: row.levelName,
         },
