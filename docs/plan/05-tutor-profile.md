@@ -2,7 +2,7 @@
 
 **Modul:** `05-tutor-profile`
 **Fase:** 3
-**Rujukan:** `../PRD.md` §6 dan §11, `../spec/05-tutor-profile.md`
+**Rujukan:** `../PRD.md` §6 dan §12, `../spec/05-tutor-profile.md`
 
 ## 1. Ruang Lingkup
 

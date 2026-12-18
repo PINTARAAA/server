@@ -2,7 +2,7 @@
 
 **Modul:** `04-student-registration`, `06-tutor-matching`, `07-lesson-sessions`
 **Fase:** 2–5
-**Rujukan:** `../PRD.md` §5, §7, §9, §11; `../spec/04-student-registration.md`, `../spec/06-tutor-matching.md`, `../spec/07-lesson-sessions.md`
+**Rujukan:** `../PRD.md` §5, §7, §9, §12; `../spec/04-student-registration.md`, `../spec/06-tutor-matching.md`, `../spec/07-lesson-sessions.md`
 
 ## 1. Ringkasan
 

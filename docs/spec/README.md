@@ -18,6 +18,7 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Tagihan bulanan, invoice & honor tutor | [`08-billing.md`](./08-billing.md) | Implemented | Fase 5 |
 | Permohonan perubahan jadwal, cuti, berhenti les & activity log | [`09-permohonan.md`](./09-permohonan.md) | Implemented | Fase 6 |
 | Infrastruktur email & template | [`10-mail.md`](./10-mail.md) | Implemented | Lintas fase |
+| Otomasi terjadwal (worker/cron) | [`11-scheduled-jobs.md`](./11-scheduled-jobs.md) | Implemented | Fase 7 |
 
 Arti status:
 
@@ -133,6 +134,10 @@ Aturan:
 | `MAIL_FROM_NAME` | Tidak | `Pintara` | Nama pengirim |
 | `MAIL_FROM_EMAIL` | Ya jika `smtp` | — | Alamat pengirim pada domain yang terverifikasi di Resend |
 | `MAIL_REPLY_TO` | Tidak | — | Alamat reply-to opsional |
+| `REMINDERS_ENABLED` | Tidak | `true` | `false` menonaktifkan seluruh job otomasi terjadwal |
+| `REMINDERS_CRON` | Tidak | `0 * * * *` | Ekspresi cron 6 field untuk tick otomasi |
+| `REMINDERS_START_DATE` | Tidak | tanggal UTC saat start | Batas bawah `due_date` invoice yang boleh diproses pengingat (`YYYY-MM-DD`) |
+| `REMINDER_REQUEST_HOURS` | Tidak | `24` | Ambang jam tanpa respons sebelum pengingat permohonan dibuat |
 | `ADMIN_NAME` | Seed | `Admin` | Nama admin awal |
 | `ADMIN_EMAIL` | Seed* | — | Email admin awal |
 | `ADMIN_PHONE` | Seed* | — | Telepon admin awal |

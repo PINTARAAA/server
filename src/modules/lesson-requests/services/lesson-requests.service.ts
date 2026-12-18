@@ -54,6 +54,7 @@ import {
   todayUtcDateOnly,
 } from '../lesson-request.util.js';
 import { ActivityLogsService } from './activity-logs.service.js';
+import { LessonRequestExpiryService } from './lesson-request-expiry.service.js';
 import {
   LessonRequestNotificationsService,
   type NotifyLessonRequestParams,
@@ -113,128 +114,14 @@ export class LessonRequestsService {
     private readonly validationService: LessonRequestValidationService,
     private readonly activityLogsService: ActivityLogsService,
     private readonly notificationsService: LessonRequestNotificationsService,
+    private readonly expiryService: LessonRequestExpiryService,
   ) {}
 
   async expireStalePending(
     db: DbExecutor,
     scope: { requestId?: string; scheduleSlotId?: string } = {},
-  ): Promise<void> {
-    const today = todayUtcDateOnly();
-    const conditions: SQL[] = [
-      inArray(lessonRequests.status, ['PENDING_RESPONSE', 'PENDING_ADMIN']),
-    ];
-    if (scope.requestId) {
-      conditions.push(eq(lessonRequests.id, scope.requestId));
-    }
-    if (scope.scheduleSlotId) {
-      conditions.push(eq(lessonRequests.scheduleSlotId, scope.scheduleSlotId));
-    }
-
-    const rows = await db
-      .select({ request: lessonRequests, studentId: students.id })
-      .from(lessonRequests)
-      .innerJoin(
-        lessonScheduleSlots,
-        eq(lessonRequests.scheduleSlotId, lessonScheduleSlots.id),
-      )
-      .innerJoin(
-        lessonSchedules,
-        eq(lessonScheduleSlots.scheduleId, lessonSchedules.id),
-      )
-      .innerJoin(
-        studentAssignments,
-        eq(lessonSchedules.assignmentId, studentAssignments.id),
-      )
-      .innerJoin(
-        studentRegistrations,
-        eq(studentAssignments.registrationId, studentRegistrations.id),
-      )
-      .innerJoin(students, eq(studentRegistrations.studentId, students.id))
-      .where(and(...conditions));
-
-    if (rows.length === 0) return;
-
-    const leaveTargetIds = Array.from(
-      new Set(
-        rows
-          .filter(
-            (row) =>
-              row.request.type === 'LEAVE_CHANGE' &&
-              row.request.targetRequestId !== null,
-          )
-          .map((row) => row.request.targetRequestId as string),
-      ),
-    );
-    const targetAdjustments =
-      leaveTargetIds.length === 0
-        ? []
-        : await db
-            .select()
-            .from(scheduleSlotAdjustments)
-            .where(
-              and(
-                inArray(scheduleSlotAdjustments.requestId, leaveTargetIds),
-                eq(scheduleSlotAdjustments.kind, 'LEAVE'),
-              ),
-            );
-    const targetAdjustmentByRequest = new Map(
-      targetAdjustments.map((adjustment) => [adjustment.requestId, adjustment]),
-    );
-
-    const now = new Date();
-    for (const row of rows) {
-      const request = row.request;
-      let expired = false;
-      if (request.type === 'LEAVE_CHANGE') {
-        const adjustment = request.targetRequestId
-          ? targetAdjustmentByRequest.get(request.targetRequestId)
-          : undefined;
-        expired =
-          !adjustment ||
-          adjustment.status !== 'ACTIVE' ||
-          !adjustment.effectiveTo ||
-          today > adjustment.effectiveTo;
-      } else {
-        expired = request.effectiveFrom !== null && today > request.effectiveFrom;
-      }
-      if (!expired) continue;
-
-      const [updated] = await db
-        .update(lessonRequests)
-        .set({
-          status: 'EXPIRED',
-          resolvedAt: now,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(lessonRequests.id, request.id),
-            inArray(lessonRequests.status, [
-              'PENDING_RESPONSE',
-              'PENDING_ADMIN',
-            ]),
-          ),
-        )
-        .returning({ id: lessonRequests.id });
-      if (!updated) continue;
-
-      await this.activityLogsService.write(db, {
-        actorId: null,
-        actorRole: 'SYSTEM',
-        action: 'REQUEST_EXPIRED',
-        entityType: 'LESSON_REQUEST',
-        entityId: request.id,
-        requestId: request.id,
-        studentId: row.studentId,
-        scheduleSlotId: request.scheduleSlotId,
-        summary: 'Permohonan kedaluwarsa karena melewati tanggal efektif',
-        metadata: {
-          expiredAt: now.toISOString(),
-          effectiveFrom: request.effectiveFrom,
-          effectiveTo: request.effectiveTo,
-        },
-      });
-    }
+  ): Promise<number> {
+    return this.expiryService.expireStalePending(db, scope);
   }
 
   private async expireStandalone(scope: {

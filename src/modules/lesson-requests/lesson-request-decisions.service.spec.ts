@@ -224,7 +224,7 @@ function buildService(options: MockOptions) {
     findForRequest: vi.fn(async () => []),
   };
   const lessonRequestsService = {
-    expireStalePending: vi.fn(async () => undefined),
+    expireStalePending: vi.fn(async () => 0),
     findOne: vi.fn(async () => ({ id: 'req-1' })),
   };
   const notificationsService = { notify: vi.fn(async () => undefined) };

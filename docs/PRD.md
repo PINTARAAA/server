@@ -234,7 +234,34 @@ Ketentuan tarif:
 - Activity log tidak dapat diubah atau dihapus.
 - Visibilitas: Admin melihat semua; Wali Murid hanya aktivitas siswa miliknya; Tutor hanya aktivitas slot pada penugasan miliknya.
 
-## 11. Status dan Istilah
+## 11. Otomasi dan Pengingat Terjadwal
+
+### 11.1 Prinsip Umum
+- Sistem menjalankan pekerjaan terjadwal secara otomatis di server tanpa perlu dipicu manual melalui endpoint.
+- Pekerjaan terjadwal bersifat idempotent: dijalankan ulang atau bersamaan pada beberapa instance server tidak boleh menggandakan data atau pengingat.
+- Kegagalan satu pekerjaan tidak menghentikan pekerjaan terjadwal lain.
+- Semua perhitungan tanggal dan waktu untuk otomasi menggunakan UTC, konsisten dengan aturan permohonan dan invoice.
+- Pada Fase 7, pekerjaan terjadwal mencatat pengingat sebagai event siap kirim; pengiriman email dan notifikasi in-app dikerjakan pada Fase 8 (notifikasi).
+
+### 11.2 Kedaluwarsa Otomatis Permohonan
+- Permohonan pending yang melewati tanggal mulai/efektifnya diubah otomatis menjadi **Kedaluwarsa (`EXPIRED`)** oleh sistem, mengikuti aturan kedaluwarsa pada bagian 10.
+- Kedaluwarsa otomatis dicatat di activity log dengan pelaku sistem (`SYSTEM`) dan tidak mengirim email.
+- Pemeriksaan kedaluwarsa saat permohonan dibaca melalui aplikasi tetap dipertahankan sebagai pengaman tambahan.
+
+### 11.3 Pengingat Permohonan Belum Direspons
+- Bila **24 jam** sejak pengajuan atau counter-offer terakhir belum ada respons, sistem menyiapkan pengingat untuk responder aktif.
+- Untuk perubahan jadwal, cuti, dan perubahan cuti, responder aktif adalah pihak lawan sesuai posisi negosiasi terakhir. Untuk berhenti les/berhenti mengajar, responder aktif adalah Admin.
+- Setiap counter-offer memulai ulang hitungan 24 jam dan membuka tahap pengingat baru.
+- Pengingat hanya dibuat satu kali per tahap untuk setiap penerima; tidak ada pengingat berulang selama belum ada counter-offer.
+- Pengingat hanya ditujukan kepada akun berstatus aktif; akun ditangguhkan dilewati.
+
+### 11.4 Pengingat Invoice Belum Dibayar
+- Invoice berstatus terbit dan belum dibayar menghasilkan pengingat untuk Wali Murid pada **H-3** dan **H-1** sebelum jatuh tempo.
+- Setelah jatuh tempo lewat, sistem menyiapkan pengingat untuk Wali Murid dan rekap untuk seluruh Admin aktif.
+- Setiap tahap pengingat hanya dibuat satu kali per penerima; invoice yang sudah lunas tidak menghasilkan pengingat.
+- Invoice yang jatuh temponya sebelum fitur pengingat diaktifkan tidak diproses mundur agar tidak membanjiri penerima.
+
+## 12. Status dan Istilah
 
 | Istilah | Status | Arti |
 | --- | --- | --- |
@@ -263,8 +290,11 @@ Ketentuan tarif:
 | Penyesuaian Jadwal | Dibatalkan (`CANCELLED`) | Adjustment dibatalkan sebelum berlaku (pencabutan Admin, pembatalan cuti, atau digantikan berhenti) |
 | Cuti | Berlaku | Tanggal sesi berada dalam rentang adjustment cuti aktif; absensi diblokir |
 | Berhenti | Berlaku | Tanggal sesi pada/setelah tanggal efektif adjustment berhenti; absensi diblokir |
+| Pengingat | Outbox Pengingat | Catatan event pengingat yang sudah dibuat sistem dan siap dikirim pada fase notifikasi |
+| Pengingat Permohonan | Pengingat 24 Jam | Pengingat untuk responder aktif atas permohonan pending yang belum direspons 24 jam sejak proposal terakhir |
+| Pengingat Invoice | H-3 / H-1 / Terlambat | Tahap pengingat invoice belum dibayar sebelum dan sesudah jatuh tempo |
 
-## 12. Aturan Bisnis
+## 13. Aturan Bisnis
 
 - Akun Tutor hanya dibuat oleh Admin.
 - Wali Murid dapat mendaftar secara mandiri atau dibuatkan oleh Admin.
@@ -298,8 +328,12 @@ Ketentuan tarif:
 - Konflik waktu dengan slot lain atau ketersediaan tutor hanya menjadi peringatan dan tidak menghalangi permohonan.
 - Berhenti oleh Tutor menandai tawaran tutor yang diterima sebagai digantikan sehingga slot dapat diplot ulang ke tutor pengganti; berhenti oleh Wali Murid tidak memplot ulang slot.
 - Semua pengajuan, respons, penolakan (dengan catatan), negosiasi, persetujuan, penerapan efek, pencabutan, dan penggantian tawaran tutor dicatat dalam activity log append-only yang tidak dapat diubah atau dihapus.
+- Permohonan pending yang terlewati tanggal mulai/efektifnya juga kedaluwarsa otomatis melalui pekerjaan terjadwal di server, tanpa menunggu permohonan dibuka; activity log mencatat pelaku `SYSTEM`.
+- Sistem menyiapkan pengingat untuk permohonan pending yang belum direspons 24 jam setelah pengajuan/counter-offer terakhir; hitungan dimulai ulang saat counter-offer.
+- Sistem menyiapkan pengingat invoice belum dibayar pada H-3 dan H-1 sebelum jatuh tempo untuk Wali Murid, serta setelah jatuh tempo untuk Wali Murid dan rekap Admin; invoice lunas dikecualikan.
+- Seluruh otomasi dan pengingat bersifat idempotent dan memakai tanggal UTC; pengiriman email dan notifikasi in-app dilakukan pada fase notifikasi.
 
-## 13. Roadmap Fase
+## 14. Roadmap Fase
 
 | Fase | Cakupan |
 | --- | --- |
@@ -309,3 +343,5 @@ Ketentuan tarif:
 | Fase 4 | Pencocokan tutor dan alur tawaran tutor |
 | Fase 5 | Master data pembelajaran dan tarif, pencatatan sesi les dan absensi, perhitungan tagihan dan honor, penerbitan invoice bulanan dan rekap honor |
 | Fase 6 | Permohonan perubahan jadwal, cuti, berhenti les/berhenti mengajar, negosiasi/counter-offer, plotting ulang tutor, dan activity log |
+| Fase 7 | Otomasi terjadwal: scheduler server, kedaluwarsa otomatis permohonan, deteksi pengingat permohonan dan invoice ke outbox |
+| Fase 8 | Notifikasi: pengiriman email dan notifikasi in-app untuk event pengingat |

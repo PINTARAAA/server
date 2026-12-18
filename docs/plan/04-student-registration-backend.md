@@ -2,7 +2,7 @@
 
 **Modul:** `04-student-registration`
 **Fase:** 2
-**Rujukan:** `../PRD.md` §5 dan §11, `../spec/04-student-registration.md`
+**Rujukan:** `../PRD.md` §5 dan §12, `../spec/04-student-registration.md`
 
 ## 1. Alur Utama
 

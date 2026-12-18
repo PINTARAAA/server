@@ -191,15 +191,17 @@ function buildService(options?: {
     findForRequest: vi.fn(async () => []),
   };
   const notificationsService = { notify: vi.fn(async () => undefined) };
+  const expiryService = { expireStalePending: vi.fn(async () => 0) };
   const service = new LessonRequestsService(
     db,
     contextService as never,
     validationService as never,
     activityLogsService as never,
     notificationsService as never,
+    expiryService as never,
   );
   vi.spyOn(service, 'findOne').mockResolvedValue({ id: 'req-1' } as never);
-  vi.spyOn(service, 'expireStalePending').mockResolvedValue(undefined);
+  vi.spyOn(service, 'expireStalePending').mockResolvedValue(0);
   return {
     service,
     dbSelect,
@@ -339,7 +341,7 @@ describe('LessonRequestsService', () => {
       dbSelectResults: [[request], [request]],
       updateResults: [[{ id: 'req-1' }]],
     });
-    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(undefined);
+    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(0);
     const tutorUser: AuthUser = {
       id: 'tutor-1',
       role: 'TUTOR',
@@ -375,7 +377,7 @@ describe('LessonRequestsService', () => {
     const { service, dbSelect, contextService } = buildService({
       dbSelectResults: [[request], [request]],
     });
-    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(undefined);
+    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(0);
     contextService.ensureCanView.mockImplementationOnce(() => undefined);
     const tutorUser: AuthUser = {
       id: 'tutor-1',
@@ -390,43 +392,20 @@ describe('LessonRequestsService', () => {
     expect(dbSelect).toHaveBeenCalled();
   });
 
-  it('expires stale pending requests and writes a SYSTEM activity log', async () => {
-    const stale = requestFixture({
-      effectiveFrom: '2025-12-31',
-      status: 'PENDING_RESPONSE',
-    });
-    const dbSelectChains = [[{ request: stale, studentId: 'student-1' }]].map(
-      createSelectChain,
-    );
-    const updateChain = createUpdateChain([{ id: 'req-1' }]);
-    const tx = {
-      select: vi.fn(() => dbSelectChains[0]),
-      update: vi.fn(() => updateChain),
-      insert: vi.fn(),
-      delete: vi.fn(),
-      execute: vi.fn(),
-    };
-    const activityLogsService = { write: vi.fn(async () => 'log-1') };
+  it('delegates stale pending expiry to the shared expiry service', async () => {
+    const tx = { select: vi.fn() };
+    const expiryService = { expireStalePending: vi.fn(async () => 2) };
     const service = new LessonRequestsService(
       { transaction: vi.fn(), select: vi.fn() } as unknown as DrizzleDB,
       {} as never,
       {} as never,
-      activityLogsService as never,
       {} as never,
+      {} as never,
+      expiryService as never,
     );
 
-    await service.expireStalePending(tx as never, {});
-
-    expect(activityLogsService.write).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        actorRole: 'SYSTEM',
-        actorId: null,
-        action: 'REQUEST_EXPIRED',
-        requestId: 'req-1',
-        studentId: 'student-1',
-      }),
-    );
+    await expect(service.expireStalePending(tx as never, {})).resolves.toBe(2);
+    expect(expiryService.expireStalePending).toHaveBeenCalledWith(tx, {});
   });
 
   it('hides detail from another parent', async () => {
@@ -442,7 +421,7 @@ describe('LessonRequestsService', () => {
         ],
       ],
     });
-    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(undefined);
+    vi.spyOn(service, 'expireStalePending').mockResolvedValueOnce(0);
     (service.findOne as ReturnType<typeof vi.fn>).mockRestore();
     contextService.ensureCanView.mockImplementationOnce(() => {
       throw new ForbiddenException('tidak boleh melihat');

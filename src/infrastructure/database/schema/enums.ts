@@ -111,3 +111,11 @@ export type SlotAdjustmentKind = (typeof slotAdjustmentKindEnum.enumValues)[numb
 export type SlotAdjustmentStatus = (typeof slotAdjustmentStatusEnum.enumValues)[number];
 export type ActivityActorRole = (typeof activityActorRoleEnum.enumValues)[number];
 export type ActivityAction = (typeof activityActionEnum.enumValues)[number];
+
+export const notificationTypeEnum = pgEnum('notification_type', [
+  'LESSON_REQUEST_REMINDER',
+  'INVOICE_DUE_SOON',
+  'INVOICE_OVERDUE',
+]);
+
+export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];
