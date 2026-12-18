@@ -75,6 +75,8 @@ const slotRow = {
   endTime: '16:30:00',
   slotActive: true,
   scheduleActive: true,
+  parentName: 'Ibu Budi',
+  parentEmail: 'parent@example.com',
 };
 
 const tariffRow = {
@@ -246,6 +248,10 @@ function createEffectiveScheduleMock(
   } as unknown as EffectiveScheduleService;
 }
 
+function createMailMock() {
+  return { sendSessionAttendanceVerification: vi.fn(async () => undefined) };
+}
+
 function buildService(config: {
   selectResults?: unknown[][];
   txSelectResults?: unknown[][];
@@ -268,14 +274,17 @@ function buildService(config: {
   const storage = createStorageMock();
   const effectiveScheduleService =
     config.effectiveScheduleService ?? createEffectiveScheduleMock();
+  const mailService = createMailMock();
   const service = new LessonSessionsService(
     db as unknown as DrizzleDB,
     storage as unknown as StorageService,
     effectiveScheduleService,
+    mailService as never,
   );
   return {
     service,
     effectiveScheduleService,
+    mailService,
     db,
     storage,
     transaction,
@@ -295,11 +304,14 @@ const jpegFile = {
 describe('LessonSessionsService', () => {
   it('creates a pending session from a schedule slot with material, photo and subject snapshot', async () => {
     const createdSession = sessionRow();
-    const { service, storage, txInsert } = buildService({
+    const { service, storage, txInsert, mailService } = buildService({
       selectResults: [
         [slotRow],
         [],
-        [{ subjectId: 'subject-1' }, { subjectId: 'subject-2' }],
+        [
+          { subjectId: 'subject-1', name: 'Matematika' },
+          { subjectId: 'subject-2', name: 'Fisika' },
+        ],
         contextRows({ session: createdSession }),
         subjectRows,
       ],
@@ -354,14 +366,27 @@ describe('LessonSessionsService', () => {
       { lessonSessionId: expect.any(String), subjectId: 'subject-1' },
       { lessonSessionId: expect.any(String), subjectId: 'subject-2' },
     ]);
+    expect(mailService.sendSessionAttendanceVerification).toHaveBeenCalledWith(
+      'parent@example.com',
+      expect.objectContaining({
+        recipientName: 'Ibu Budi',
+        studentName: 'Budi',
+        tutorName: 'Tutor Baru',
+        sessionDate: '2026-01-10',
+        startTime: '15:00',
+        endTime: '16:30',
+        subjectNames: ['Matematika', 'Fisika'],
+        linkPath: `/dashboard/sessions/${result.id}`,
+      }),
+    );
   });
 
   it('automatically verifies the tutor when admin records a PRESENT session', async () => {
-    const { service, txInsert } = buildService({
+    const { service, txInsert, mailService } = buildService({
       selectResults: [
         [slotRow],
         [],
-        [{ subjectId: 'subject-1' }],
+        [{ subjectId: 'subject-1', name: 'Matematika' }],
         contextRows({ session: sessionRow({ tutorVerifiedBy: null, tutorVerifiedAt: null }) }),
         subjectRows,
       ],
@@ -387,6 +412,7 @@ describe('LessonSessionsService', () => {
       tutorVerifiedBy: 'tutor-1',
       tutorVerifiedAt: expect.any(Date),
     });
+    expect(mailService.sendSessionAttendanceVerification).not.toHaveBeenCalled();
   });
 
   it('requires material and exactly one photo for PRESENT', async () => {
@@ -480,11 +506,11 @@ describe('LessonSessionsService', () => {
       tutorVerifiedBy: null,
       tutorVerifiedAt: null,
     });
-    const { service, storage, txInsert } = buildService({
+    const { service, storage, txInsert, mailService } = buildService({
       selectResults: [
         [slotRow],
         [],
-        [{ subjectId: 'subject-1' }],
+        [{ subjectId: 'subject-1', name: 'Matematika' }],
         contextRows({ session: absentSession }),
         subjectRows,
       ],
@@ -511,6 +537,37 @@ describe('LessonSessionsService', () => {
       photoSizeBytes: null,
       tutorVerifiedBy: null,
     });
+    expect(mailService.sendSessionAttendanceVerification).not.toHaveBeenCalled();
+  });
+
+  it('does not send verification email when tutor records a CANCELLED session', async () => {
+    const cancelledSession = sessionRow({
+      status: 'CANCELLED',
+      material: null,
+      photoKey: null,
+      photoMimeType: null,
+      photoSizeBytes: null,
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+    });
+    const { service, mailService } = buildService({
+      selectResults: [
+        [slotRow],
+        [],
+        [{ subjectId: 'subject-1', name: 'Matematika' }],
+        contextRows({ session: cancelledSession }),
+        subjectRows,
+      ],
+      txInsertResults: [[], []],
+    });
+
+    const result = await service.submitAttendance(tutorUser, 'slot-1', {
+      sessionDate: '2026-01-10',
+      status: 'CANCELLED',
+    });
+
+    expect(result.status).toBe('CANCELLED');
+    expect(mailService.sendSessionAttendanceVerification).not.toHaveBeenCalled();
   });
 
   it('completes a session when the parent verifies after tutor verification', async () => {
@@ -839,6 +896,7 @@ describe('LessonSessionsService', () => {
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
       createEffectiveScheduleMock(),
+      createMailMock() as never,
     );
 
     const result = await service.findAll(adminUser, {
@@ -858,6 +916,7 @@ describe('LessonSessionsService', () => {
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
       createEffectiveScheduleMock(),
+      createMailMock() as never,
     );
 
     const result = await service.findAll(adminUser, {
@@ -883,6 +942,7 @@ describe('LessonSessionsService', () => {
       { select: dbSelect.select } as unknown as DrizzleDB,
       storage as unknown as StorageService,
       createEffectiveScheduleMock(),
+      createMailMock() as never,
     );
 
     await expect(
@@ -932,7 +992,7 @@ describe('LessonSessionsService', () => {
       selectResults: [
         [slotRow],
         [],
-        [{ subjectId: 'subject-1' }],
+        [{ subjectId: 'subject-1', name: 'Matematika' }],
         contextRows({ session: createdSession }),
         subjectRows,
       ],
@@ -974,6 +1034,7 @@ describe('LessonSessionsService', () => {
       } as unknown as DrizzleDB,
       storage as unknown as StorageService,
       createEffectiveScheduleMock(),
+      createMailMock() as never,
     );
 
     const result = await service.getFilterOptions(adminUser);
@@ -996,6 +1057,7 @@ describe('LessonSessionsService', () => {
       } as unknown as DrizzleDB,
       storage as unknown as StorageService,
       createEffectiveScheduleMock(),
+      createMailMock() as never,
     );
 
     const tutorResult = await tutorService.getFilterOptions(tutorUser);

@@ -24,6 +24,7 @@ import {
   or,
   type SQL,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import {
   buildSearchCondition,
@@ -51,6 +52,7 @@ import {
   tutorPayoutItems,
   users,
 } from '../../../infrastructure/database/schema/index.js';
+import { MailService } from '../../../infrastructure/mail/mail.service.js';
 import { STORAGE, type StorageService } from '../../../infrastructure/storage/storage.interface.js';
 import type { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
 import type { SubmitAttendanceDto } from '../dto/submit-attendance.dto.js';
@@ -69,6 +71,8 @@ import { todayDateOnly } from '../session-schedule.util.js';
 import { EffectiveScheduleService } from './effective-schedule.service.js';
 
 type DbReader = Pick<DrizzleDB, 'select'>;
+
+const parentUsers = alias(users, 'parent_users');
 
 export interface UploadedPhotoFile {
   buffer: Buffer;
@@ -119,6 +123,7 @@ export class LessonSessionsService {
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage: StorageService,
     private readonly effectiveScheduleService: EffectiveScheduleService,
+    private readonly mailService: MailService,
   ) {}
 
   async submitAttendance(
@@ -158,10 +163,18 @@ export class LessonSessionsService {
         endTime: lessonScheduleSlots.endTime,
         slotActive: lessonScheduleSlots.isActive,
         scheduleActive: lessonSchedules.isActive,
+        parentName: parentUsers.name,
+        parentEmail: parentUsers.email,
       })
       .from(lessonScheduleSlots)
       .innerJoin(lessonSchedules, eq(lessonScheduleSlots.scheduleId, lessonSchedules.id))
       .innerJoin(studentAssignments, eq(lessonSchedules.assignmentId, studentAssignments.id))
+      .innerJoin(
+        studentRegistrations,
+        eq(studentAssignments.registrationId, studentRegistrations.id),
+      )
+      .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+      .innerJoin(parentUsers, eq(students.parentId, parentUsers.id))
       .where(eq(lessonScheduleSlots.id, scheduleSlotId))
       .limit(1);
 
@@ -209,8 +222,15 @@ export class LessonSessionsService {
     }
 
     const subjectRows = await this.db
-      .select({ subjectId: lessonScheduleSlotSubjects.subjectId })
+      .select({
+        subjectId: lessonScheduleSlotSubjects.subjectId,
+        name: subjects.name,
+      })
       .from(lessonScheduleSlotSubjects)
+      .innerJoin(
+        subjects,
+        eq(lessonScheduleSlotSubjects.subjectId, subjects.id),
+      )
       .where(eq(lessonScheduleSlotSubjects.scheduleSlotId, scheduleSlotId));
     if (subjectRows.length === 0) {
       throw new ConflictException('Slot jadwal belum memiliki mata pelajaran');
@@ -281,7 +301,22 @@ export class LessonSessionsService {
       throw error;
     }
 
-    return this.loadDetail(sessionId);
+    const detail = await this.loadDetail(sessionId);
+
+    if (user.role === 'TUTOR' && isPresent) {
+      await this.mailService.sendSessionAttendanceVerification(slot.parentEmail, {
+        recipientName: slot.parentName,
+        studentName: detail.studentName,
+        tutorName: detail.tutorName,
+        sessionDate: detail.sessionDate,
+        startTime: detail.startTime,
+        endTime: detail.endTime ?? effectiveSchedule.endTime,
+        subjectNames: subjectRows.map((subject) => subject.name),
+        linkPath: `/dashboard/sessions/${detail.id}`,
+      });
+    }
+
+    return detail;
   }
 
   async findAll(

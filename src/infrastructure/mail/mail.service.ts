@@ -5,6 +5,7 @@ import {
   type LessonRequestMailInput,
   type MailTemplateName,
   type MailTemplatePayloadMap,
+  type SessionAttendanceVerificationMailInput,
   type TutorOfferMailInput,
 } from './mail.types.js';
 import { renderMailTemplate } from './templates/index.js';
@@ -68,6 +69,17 @@ export class MailService {
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'invoice-issued', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
+  async sendSessionAttendanceVerification(
+    email: string | null | undefined,
+    data: SessionAttendanceVerificationMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'session-attendance-verification', {
       ...rest,
       link: this.resolveLink(linkPath),
     });

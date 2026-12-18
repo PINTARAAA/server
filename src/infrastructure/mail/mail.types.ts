@@ -66,11 +66,23 @@ export interface InvoiceIssuedMailData {
   link: string;
 }
 
+export interface SessionAttendanceVerificationMailData {
+  recipientName: string;
+  studentName: string;
+  tutorName: string;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  subjectNames: string[];
+  link: string;
+}
+
 export interface MailTemplatePayloadMap {
   'password-reset': PasswordResetMailData;
   'lesson-request-notification': LessonRequestMailData;
   'tutor-offer': TutorOfferMailData;
   'invoice-issued': InvoiceIssuedMailData;
+  'session-attendance-verification': SessionAttendanceVerificationMailData;
 }
 
 export type MailTemplateName = keyof MailTemplatePayloadMap;
@@ -84,5 +96,12 @@ export type TutorOfferMailInput = Omit<TutorOfferMailData, 'link'> & {
 };
 
 export type InvoiceIssuedMailInput = Omit<InvoiceIssuedMailData, 'link'> & {
+  linkPath: string;
+};
+
+export type SessionAttendanceVerificationMailInput = Omit<
+  SessionAttendanceVerificationMailData,
+  'link'
+> & {
   linkPath: string;
 };

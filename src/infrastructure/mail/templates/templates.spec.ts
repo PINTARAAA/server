@@ -72,6 +72,27 @@ describe('mail templates', () => {
     expect(result.text).toContain('Lihat invoice');
   });
 
+  it('renders session attendance verification with formatted date, time, and subjects', () => {
+    const result = renderMailTemplate('session-attendance-verification', {
+      recipientName: 'Ibu <Budi>',
+      studentName: 'Budi',
+      tutorName: 'Tutor A',
+      sessionDate: '2026-01-10',
+      startTime: '15:00:00',
+      endTime: '16:30:00',
+      subjectNames: ['Matematika', 'Fisika'],
+      link: 'https://app.test/dashboard/sessions/session-1',
+    });
+
+    expect(result.subject).toContain('Budi');
+    expect(result.html).toContain('Ibu &lt;Budi&gt;');
+    expect(result.html).toContain('10 Januari 2026');
+    expect(result.html).toContain('15:00–16:30');
+    expect(result.html).toContain('Matematika, Fisika');
+    expect(result.html).toContain('https://app.test/dashboard/sessions/session-1');
+    expect(result.text).toContain('Verifikasi sesi: https://app.test/dashboard/sessions/session-1');
+  });
+
   it('renders brand, dashboard-token colors, and contact footer in all templates', () => {
     const result = renderMailTemplate('invoice-issued', {
       recipientName: 'Ibu Ani',

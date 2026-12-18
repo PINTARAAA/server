@@ -47,6 +47,7 @@ src/infrastructure/mail/
     lesson-request-notification.ts
     tutor-offer.ts
     invoice-issued.ts
+    session-attendance-verification.ts
 ```
 
 Template ditulis sebagai fungsi TypeScript yang mengembalikan `subject`, `html`, dan `text`. Semua nilai dinamis di-escape; catatan pengguna dirender sebagai teks dengan baris baru, bukan HTML mentah. Link dashboard memakai `FRONTEND_ORIGIN`.
@@ -59,8 +60,9 @@ Template ditulis sebagai fungsi TypeScript yang mengembalikan `subject`, `html`,
 | `lesson-request-notification` | Pihak lawan; Admin untuk `TERMINATION`; kedua pihak untuk keputusan Admin | Create, counter-offer, cancel, accept, reject, approve, revoke permohonan |
 | `tutor-offer` | Tutor | Admin membuat tawaran baru |
 | `invoice-issued` | Wali Murid | Billing run menerbitkan invoice |
+| `session-attendance-verification` | Wali Murid | Tutor mencatat absensi `PRESENT` dan sesi menunggu verifikasi Wali Murid |
 
-Email permohonan dikirim setelah transaksi sukses. Pihak yang melakukan aksi tidak menerima email untuk aksinya sendiri. Permohonan yang kedaluwarsa secara lazy saat request dibaca tidak mengirim email. Respons tutor terhadap tawaran dan status pembayaran invoice belum mengirim email.
+Email permohonan dikirim setelah transaksi sukses. Pihak yang melakukan aksi tidak menerima email untuk aksinya sendiri. Permohonan yang kedaluwarsa secara lazy saat request dibaca tidak mengirim email. Respons tutor terhadap tawaran dan status pembayaran invoice belum mengirim email. Email verifikasi absensi hanya dikirim saat Tutor mencatat absensi `PRESENT`; absensi `ABSENT`/`CANCELLED` dan pencatatan oleh Admin tidak mengirim email. Penerima tanpa alamat email dilewati.
 
 ## 5. Pengujian
 

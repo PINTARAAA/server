@@ -183,7 +183,7 @@ Aturan turunan:
   - `material` wajib diisi (trim tidak kosong).
   - Wajib tepat satu `photo` dengan tipe `image/jpeg`, `image/png`, atau `image/webp`, ukuran maksimal 5 MB.
   - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari jadwal efektif, mengisi `schedule_adjustment_id` bila memakai adjustment (null bila pola asal), menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
-  - Jika pelaku adalah Tutor, `tutor_verified_by`/`tutor_verified_at` diisi saat itu juga. Jika pelaku adalah Admin, verifikasi Tutor tetap kosong.
+  - Jika pelaku adalah Tutor, `tutor_verified_by`/`tutor_verified_at` diisi saat itu juga, dan setelah transaksi sukses sistem mengirim email notifikasi verifikasi ke Wali Murid pemilik siswa (dilewati jika email kosong). Jika pelaku adalah Admin, verifikasi Tutor tetap kosong dan email tidak dikirim.
   - Jika transaksi database gagal setelah upload, file foto dihapus kembali.
 - Saat `status = ABSENT` atau `CANCELLED`:
   - Status langsung disimpan sebagai `ABSENT`/`CANCELLED`, tanpa materi, foto, maupun snapshot tarif.
@@ -420,6 +420,7 @@ LessonSession {
 - Penolakan tawaran tidak mengubah assignment/jadwal rutin dan slot dapat diplot ulang.
 - `GET /assignments/:assignmentId/schedule` hanya membaca jadwal rutin; akses tutor dibatasi pada assignment miliknya.
 - Absensi dari slot membuat sesi `PENDING_VERIFICATION` dengan snapshot mapel, materi, foto, dan verifikasi Tutor bila pelaku Tutor; submit oleh Admin tidak otomatis memverifikasi Tutor.
+- Absensi `PRESENT` oleh Tutor mengirim email verifikasi ke Wali Murid berisi data sesi dan link detail; absensi `ABSENT`/`CANCELLED` dan submit oleh Admin tidak mengirim email; Wali tanpa email dilewati.
 - Absensi `PRESENT` tanpa materi, tanpa foto, tipe foto tidak diizinkan, atau ukuran berlebih ditolak (`400`).
 - Absensi slot nonaktif, duplikat slot+tanggal, tanggal masa depan (`PRESENT`/`ABSENT`), atau tanggal yang tidak sesuai hari slot ditolak (`400`/`409`).
 - Absensi `ABSENT`/`CANCELLED` disimpan tanpa materi/foto/snapshot dan tidak memerlukan verifikasi.
