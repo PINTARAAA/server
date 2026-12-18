@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type InvoiceIssuedMailInput,
+  type InvoicePaidMailInput,
   type InvoiceReminderMailInput,
   type LessonRequestMailInput,
   type LessonRequestReminderMailInput,
@@ -77,6 +78,17 @@ export class MailService {
     });
   }
 
+  async sendInvoicePaid(
+    email: string | null | undefined,
+    data: InvoicePaidMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'invoice-paid', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
   async sendSessionAttendanceVerification(
     email: string | null | undefined,
     data: SessionAttendanceVerificationMailInput,
@@ -132,6 +144,8 @@ export class MailService {
         return this.sendTutorOffer(email, request.data);
       case 'invoice-issued':
         return this.sendInvoiceIssued(email, request.data);
+      case 'invoice-paid':
+        return this.sendInvoicePaid(email, request.data);
       case 'session-attendance-verification':
         return this.sendSessionAttendanceVerification(email, request.data);
       case 'lesson-request-reminder':

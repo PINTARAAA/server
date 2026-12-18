@@ -111,7 +111,7 @@ function createUpdateMock() {
       value: (
         resolve: (value: unknown) => unknown,
         reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve([]).then(resolve, reject),
+      ) => Promise.resolve([{ id: 'invoice-1' }]).then(resolve, reject),
     });
     return chain;
   });
@@ -122,8 +122,15 @@ function buildService(selectResults: unknown[][]) {
   const select = createSelectMock(selectResults);
   const update = createUpdateMock();
   const db = { select: select.select, update: update.update };
-  const service = new InvoicesService(db as unknown as DrizzleDB);
-  return { service, update };
+  const paymentsService = {
+    expireActiveTransactions: vi.fn().mockResolvedValue(undefined),
+    notifyInvoicePaid: vi.fn().mockResolvedValue(undefined),
+  };
+  const service = new InvoicesService(
+    db as unknown as DrizzleDB,
+    paymentsService as any,
+  );
+  return { service, update, paymentsService };
 }
 
 describe('InvoicesService', () => {
@@ -167,6 +174,7 @@ describe('InvoicesService', () => {
     const { service } = buildService([
       [{ invoice: invoiceRow(), parentName: 'Ibu Ani' }],
       [invoiceItemRow(), invoiceItemRow({ id: 'item-2', subjectNames: 'Biologi' })],
+      [],
     ]);
 
     const detail = await service.findOne('invoice-1');
@@ -187,6 +195,7 @@ describe('InvoicesService', () => {
     const { service } = buildService([
       [{ invoice: invoiceRow(), parentName: 'Ibu Ani' }],
       [],
+      [],
     ]);
 
     await expect(
@@ -197,6 +206,7 @@ describe('InvoicesService', () => {
   it('allows a parent to view their own invoice', async () => {
     const { service } = buildService([
       [{ invoice: invoiceRow(), parentName: 'Ibu Ani' }],
+      [],
       [],
     ]);
 
@@ -214,6 +224,7 @@ describe('InvoicesService', () => {
           parentName: 'Ibu Ani',
         },
       ],
+      [],
       [],
     ]);
 
@@ -237,6 +248,7 @@ describe('InvoicesService', () => {
           parentName: 'Ibu Ani',
         },
       ],
+      [],
       [],
     ]);
 

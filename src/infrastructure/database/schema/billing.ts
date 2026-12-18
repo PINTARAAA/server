@@ -11,7 +11,12 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
-import { invoiceStatusEnum, tutorPayoutStatusEnum } from './enums.js';
+import {
+  invoicePaymentMethodEnum,
+  invoiceStatusEnum,
+  paymentProviderEnum,
+  tutorPayoutStatusEnum,
+} from './enums.js';
 import { lessonSessions } from './lesson-sessions.js';
 import { students } from './student-registration.js';
 import { users } from './users.js';
@@ -73,6 +78,9 @@ export const invoices = pgTable(
     dueDate: date('due_date').notNull(),
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    paymentMethod: invoicePaymentMethodEnum('payment_method'),
+    paymentProvider: paymentProviderEnum('payment_provider'),
+    paidBy: uuid('paid_by').references(() => users.id, { onDelete: 'restrict' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -81,6 +89,7 @@ export const invoices = pgTable(
     index('invoices_parent_id_idx').on(table.parentId),
     index('invoices_period_idx').on(table.period),
     index('invoices_status_idx').on(table.status),
+    index('invoices_paid_by_idx').on(table.paidBy),
     check('invoices_total_check', sql`${table.total} >= 0`),
     check(
       'invoices_payment_state_check',

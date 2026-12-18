@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { BillingController } from './controllers/billing.controller.js';
 import { InvoicesController } from './controllers/invoices.controller.js';
 import { PayoutRunsController } from './controllers/payout-runs.controller.js';
@@ -9,6 +10,7 @@ import { PayoutRunsService } from './services/payout-runs.service.js';
 import { TutorPayoutsService } from './services/tutor-payouts.service.js';
 
 @Module({
+  imports: [PaymentsModule],
   controllers: [
     BillingController,
     InvoicesController,

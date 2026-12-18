@@ -11,3 +11,4 @@ export * from './lesson-schedules.js';
 export * from './lesson-requests.js';
 export * from './billing.js';
 export * from './notifications.js';
+export * from './payments.js';

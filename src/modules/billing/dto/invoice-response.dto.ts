@@ -1,5 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { InvoiceStatus } from '../../../infrastructure/database/schema/index.js';
+import type {
+  InvoicePaymentMethod,
+  InvoiceStatus,
+  PaymentProvider,
+} from '../../../infrastructure/database/schema/index.js';
+import { InvoicePaymentDto } from '../../payments/dto/payment-response.dto.js';
 
 export class InvoiceListItemDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
@@ -45,6 +50,24 @@ export class InvoiceListItemDto {
     type: String,
   })
   paidAt!: string | null;
+
+  @ApiProperty({
+    enum: ['CASH', 'PAYMENT_GATEWAY'],
+    nullable: true,
+    example: null,
+  })
+  paymentMethod!: InvoicePaymentMethod | null;
+
+  @ApiProperty({ enum: ['MIDTRANS'], nullable: true, example: null })
+  paymentProvider!: PaymentProvider | null;
+
+  @ApiProperty({
+    example: null,
+    nullable: true,
+    type: String,
+    description: 'Admin yang menandai lunas tunai',
+  })
+  paidBy!: string | null;
 }
 
 export class InvoiceListResponseDto {
@@ -149,6 +172,13 @@ export class InvoiceStudentGroupDto {
 }
 
 export class InvoiceDetailDto extends InvoiceListItemDto {
+  @ApiProperty({
+    type: InvoicePaymentDto,
+    nullable: true,
+    description: 'Transaksi payment gateway terakhir untuk invoice ini',
+  })
+  payment!: InvoicePaymentDto | null;
+
   @ApiProperty({ type: [InvoiceStudentGroupDto] })
   students!: InvoiceStudentGroupDto[];
 }

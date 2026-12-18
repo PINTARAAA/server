@@ -15,7 +15,9 @@
 - **Catch-up**: setiap run mengambil semua sesi yang memenuhi syarat dan belum pernah diproses untuk run tersebut, termasuk sesi di luar periode yang baru terverifikasi/ditagihkan.
 - Run susulan pada periode yang sama diperbolehkan; setiap run hanya memproses sesi yang belum diproses.
 - Jatuh tempo invoice default = hari terakhir bulan saat invoice diterbitkan; Admin dapat mengisi `dueDate` lain saat penerbitan. Setelah invoice terbit, due date tidak dapat diubah.
-- Pembayaran hanya dicatat oleh **Admin** dengan menandai invoice/rekap honor sebagai `PAID`. Pembayaran mandiri Wali Murid dan payment gateway di luar ruang lingkup.
+- Invoice Wali Murid dapat dilunasi melalui dua metode: **tunai** (Admin menandai `PAID` secara manual) atau **payment gateway Midtrans** (Wali Murid membayar mandiri melalui Snap redirect, status dikonfirmasi lewat webhook). Rekap honor Tutor tetap hanya dapat ditandai lunas oleh Admin.
+- Metode pembayaran invoice dicatat generik: `CASH` atau `PAYMENT_GATEWAY` dengan provider `MIDTRANS`; detail transaksi gateway disimpan terpisah agar provider lain dapat ditambahkan tanpa mengubah enum metode.
+- Status invoice tetap `ISSUED`/`PAID`; status menunggu pembayaran online direpresentasikan oleh transaksi gateway aktif (`PENDING`/`PENDING_REVIEW`).
 - Invoice tersedia in-app melalui `invoices/my`; saat billing run menerbitkan invoice, email notifikasi dikirim ke Wali Murid yang memiliki alamat email. Rekap honor tetap in-app melalui `tutor-payouts/my` tanpa email.
 - Sesi yang sudah masuk invoice **atau** sudah masuk payout terkunci dari koreksi absensi Admin.
 - Tagihan dan honor hanya membaca snapshot tarif/honor/durasi pada sesi `COMPLETED`; sesi `PENDING_VERIFICATION` yang diverifikasi memakai snapshot jenjang sesi (`student_level_id`, SPEC 07/12), sehingga perubahan jenjang siswa tidak mengubah nominal sesi yang sudah tercatat.
@@ -181,9 +183,19 @@ Index: `tutor_payout_items_payout_id_idx`, `tutor_payout_items_session_date_idx`
 
 ### Pembayaran
 
-- `POST /invoices/:id/pay` (ADMIN): `ISSUED` → `PAID`, mengisi `paid_at = now`; idempoten.
+- `POST /invoices/:id/pay` (ADMIN): `ISSUED` → `PAID`, mengisi `paid_at = now`, `payment_method = CASH`, `paid_by = Admin`; idempoten. Bila ada transaksi payment gateway aktif, transaksi di-expire/dibatalkan otomatis (best-effort) dan notification `INVOICE_PAID` dikirim.
+- `POST /invoices/my/:id/payment` (PARENT): membuat transaksi Midtrans Snap untuk invoice milik sendiri yang berstatus `ISSUED` dan `total > 0`. Idempoten bila transaksi aktif belum kedaluwarsa; transaksi kedaluwarsa ditandai `EXPIRED` lalu dibuat attempt baru (`order_id` diberi suffix `-2`, `-3`, dst.). Response berisi `paymentId`, `orderId`, `token`, `redirectUrl`.
+- `POST /invoices/my/:id/payment/sync` (PARENT) dan `POST /invoices/:id/payment/sync` (ADMIN): sinkronisasi manual status transaksi. Body opsional `{ orderId }`; default transaksi terakhir invoice. Server memanggil `GET /v2/{order_id}/status` ke Midtrans, memvalidasi `order_id` dan `gross_amount`, lalu menjalankan rekonsiliasi yang sama dengan webhook (idempoten). Response `InvoiceDetail` terbaru. Dipakai juga oleh frontend saat Wali Murid kembali dari halaman Snap (`?payment=finish&order_id=...`) dan tombol "Cek Status Pembayaran".
+- `POST /payments/midtrans/notification` (publik, tanpa throttle): webhook Midtrans. Signature diverifikasi dengan SHA512(`order_id + status_code + gross_amount + serverKey`), nominal harus sama dengan `invoices.total`, dan status settlement/capture diverifikasi ulang lewat API status Midtrans. Mapping: `settlement`/`capture`+`accept` → transaksi `SETTLED` dan invoice `PAID` (`payment_method = PAYMENT_GATEWAY`, `payment_provider = MIDTRANS`, `paid_at` dari `settlement_time`); `capture`+`challenge` → `PENDING_REVIEW`; `pending` → tetap; `deny`/`failure`/`cancel`/`expire` → transaksi final tanpa mengubah invoice; `refund`/`partial_refund` → `REFUNDED`. Settlement untuk invoice yang sudah `PAID` (mis. tunai) hanya dicatat dan di-log untuk rekonsiliasi.
 - `POST /tutor-payouts/:id/pay` (ADMIN): perilaku sama untuk rekap honor.
-- Wali Murid dan Tutor tidak dapat mengubah status pembayaran.
+- Wali Murid dan Tutor tidak dapat mengubah status pembayaran secara manual; Wali Murid hanya dapat memulai pembayaran gateway untuk invoice sendiri.
+- Notifikasi in-app dan email `INVOICE_PAID` dikirim ke Wali Murid saat invoice transisi dari `ISSUED` ke `PAID` (tunai maupun gateway).
+
+### Payment Gateway (Midtrans)
+
+- Env: `MIDTRANS_SERVER_KEY`, `MIDTRANS_IS_PRODUCTION`, opsional `MIDTRANS_SNAP_BASE_URL`, `MIDTRANS_API_BASE_URL`. Server key tidak pernah dikirim ke frontend.
+- `payment_transactions`: mencatat satu baris per attempt pembayaran gateway (`invoice_id`, `provider`, `order_id` unik, `snap_token`, `redirect_url`, `amount`, `status`, `payment_type`, `transaction_id`, `fraud_status`, `raw_payload`, `expires_at`, `settled_at`). Partial unique index menjaga hanya satu transaksi aktif (`PENDING`/`PENDING_REVIEW`) per invoice.
+- `invoices.payment_method`: `invoice_payment_method` (`CASH`, `PAYMENT_GATEWAY`); `invoices.payment_provider`: `payment_provider` (`MIDTRANS`); `invoices.paid_by`: FK `users.id` untuk pencatatan tunai oleh Admin.
 
 ## 4. Endpoint
 
@@ -275,8 +287,36 @@ Index: `tutor_payout_items_payout_id_idx`, `tutor_payout_items_session_date_idx`
 #### `POST /invoices/:id/pay`
 
 - Akses: `ADMIN`.
-- Response `200`: `InvoiceDetail` setelah ditandai `PAID`.
+- Response `200`: `InvoiceDetail` setelah ditandai `PAID` tunai.
 - Error: `404`.
+
+#### `POST /invoices/my/:id/payment`
+
+- Akses: `PARENT`.
+- Perilaku: membuat/mengembalikan transaksi Snap aktif untuk invoice milik sendiri.
+- Response `201`: `{ paymentId, orderId, token, redirectUrl }`.
+- Error: `403` bukan milik sendiri; `404` tidak ditemukan; `400` invoice sudah lunas atau tidak dapat dibayar; `502` gagal membuat transaksi gateway.
+
+#### `POST /invoices/my/:id/payment/sync`
+
+- Akses: `PARENT`.
+- Body: `{ "orderId"?: "INV-202601-0001" }`.
+- Perilaku: verifikasi status pembayaran ke API Midtrans dan rekonsiliasi invoice. Idempoten terhadap webhook.
+- Response `200`: `InvoiceDetail` terbaru.
+- Error: `403` bukan milik sendiri; `404` invoice/transaksi tidak ditemukan; `400` nominal/order status Midtrans tidak sesuai; `502` gagal menghubungi Midtrans.
+
+#### `POST /invoices/:id/payment/sync`
+
+- Akses: `ADMIN`.
+- Body dan perilaku sama dengan endpoint sinkronisasi milik Wali Murid.
+- Response `200`: `InvoiceDetail` terbaru.
+
+#### `POST /payments/midtrans/notification`
+
+- Akses: publik (webhook Midtrans), dikecualikan dari throttle.
+- Body: payload notifikasi Midtrans (`order_id`, `status_code`, `gross_amount`, `signature_key`, `transaction_status`, `fraud_status`, `payment_type`, `transaction_id`, `settlement_time`, dst.).
+- Response `200`: `{ received: true }`.
+- Error: `400` payload/signature/nominal tidak valid; `404` transaksi tidak dikenal; `502` gagal verifikasi status ke Midtrans.
 
 #### `GET /invoices/my`
 
@@ -453,6 +493,9 @@ InvoiceListItem {
   dueDate: string;
   issuedAt: string;
   paidAt: string | null;
+  paymentMethod: 'CASH' | 'PAYMENT_GATEWAY' | null;
+  paymentProvider: 'MIDTRANS' | null;
+  paidBy: string | null;
 }
 
 TutorPayoutListItem {
@@ -472,7 +515,7 @@ TutorPayoutListItem {
 
 ## 6. Hak Akses
 
-- `ADMIN`: preview & penerbitan invoice, preview & penerbitan payout, melihat semua invoice/rekap honor, menandai `PAID`.
-- `PARENT`: hanya `GET /invoices/my` dan `GET /invoices/my/:id` untuk invoice miliknya.
+- `ADMIN`: preview & penerbitan invoice, preview & penerbitan payout, melihat semua invoice/rekap honor, menandai `PAID` tunai.
+- `PARENT`: hanya `GET /invoices/my`, `GET /invoices/my/:id`, dan `POST /invoices/my/:id/payment` untuk invoice miliknya.
 - `TUTOR`: hanya `GET /tutor-payouts/my` dan `GET /tutor-payouts/my/:id` untuk rekap honor miliknya.
 - Akses data milik pihak lain → `403`; data tidak ada → `404`.

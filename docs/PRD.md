@@ -28,7 +28,7 @@ Siswa bukan aktor yang memiliki akun. Data siswa merupakan master mandiri di lua
 - Master data pembelajaran: jenjang, kelas, mata pelajaran, dan keterkaitan mata pelajaran dengan jenjang.
 - Pengelolaan tarif les per jenjang dan riwayat perubahannya.
 - Pencatatan sesi les dan absensi, termasuk perhitungan tagihan wali murid dan honor tutor.
-- Penerbitan invoice bulanan untuk Wali Murid dan penerbitan rekap honor bulanan untuk Tutor secara terpisah, termasuk pencatatan status pembayaran oleh Admin.
+- Penerbitan invoice bulanan untuk Wali Murid dan penerbitan rekap honor bulanan untuk Tutor secara terpisah, termasuk pencatatan status pembayaran oleh Admin (tunai) dan pembayaran mandiri Wali Murid melalui payment gateway Midtrans.
 - Permohonan per slot jadwal rutin: perubahan jadwal (sementara/permanen), cuti les, perpendekan/pembatalan cuti, dan berhenti les/berhenti mengajar, termasuk negosiasi/counter-offer antar pihak.
 - Activity log append-only untuk seluruh pengajuan, respons, penolakan, negosiasi, persetujuan, penerapan efek, dan pencabutan permohonan.
 
@@ -36,7 +36,7 @@ Siswa bukan aktor yang memiliki akun. Data siswa merupakan master mandiri di lua
 - Onboarding tutor (tutor langsung ditambahkan oleh Admin).
 - OTP untuk login (semua aktor login dengan email atau nomor telepon dan password).
 - Multi-lembaga.
-- Pembayaran mandiri Wali Murid melalui payment gateway, penilaian tutor, dan laporan akademik.
+- Penilaian tutor dan laporan akademik.
 - Perubahan mata pelajaran atau penggantian tutor melalui permohonan; perubahan mapel/tutor tetap melalui alur terpisah.
 - Notifikasi email/push untuk permohonan; informasi permohonan tersedia in-app melalui daftar, detail, dan activity log.
 
@@ -198,7 +198,7 @@ Ketentuan tarif:
 12. Admin menerbitkan invoice bulanan secara manual, biasanya sekitar tanggal 25 ke atas: semua sesi **Terlaksana** yang belum pernah ditagihkan dikelompokkan menjadi invoice per Wali Murid. Jatuh tempo default adalah hari terakhir bulan saat invoice diterbitkan dan dapat diatur Admin saat penerbitan. Sesi yang baru terverifikasi setelah periode berjalan (termasuk sesi setelah cutoff) ikut ditagihkan pada penerbitan berikutnya.
 13. Admin menerbitkan rekap honor Tutor secara terpisah dan manual, biasanya tanggal 1–2 bulan berikutnya. Rekap honor hanya memuat sesi **Terlaksana** yang sudah ditagihkan ke Wali Murid dan belum pernah dibayarkan ke Tutor; sesi yang invoicenya terbit belakangan ikut rekap honor pada penerbitan berikutnya.
 14. Invoice memuat rincian sesi per siswa (tanggal, mapel, durasi, nominal) dan dapat dilihat Wali Murid melalui aplikasi; rekap honor dapat dilihat Tutor melalui aplikasi.
-15. Pembayaran hanya dicatat oleh Admin dengan menandai invoice atau rekap honor sebagai lunas; pembayaran mandiri oleh Wali Murid dan integrasi payment gateway belum termasuk ruang lingkup. Sesi yang sudah ditagihkan atau sudah dibayarkan honornya tidak dapat dikoreksi absensinya.
+15. Invoice Wali Murid dapat dilunasi dengan dua metode: tunai yang dicatat oleh Admin, atau pembayaran mandiri Wali Murid melalui payment gateway Midtrans yang statusnya dikonfirmasi otomatis lewat webhook. Rekap honor Tutor tetap dicatat pelunasannya oleh Admin. Sesi yang sudah ditagihkan atau sudah dibayarkan honornya tidak dapat dikoreksi absensinya.
 16. Permohonan perubahan jadwal, cuti, dan berhenti les diatur di bagian 10. Penghentian jadwal otomatis akibat perubahan jenjang siswa (bagian 5.3) juga memblokir absensi sejak tanggal perubahan. Pada tanggal yang diblokir cuti atau berhenti aktif, absensi tidak dapat dicatat; pada perubahan jadwal yang berlaku, absensi mengikuti hari dan jam efektif hasil permohonan. Sesi sebelum tanggal blokir dan invoice/honor yang sudah terbentuk tidak berubah.
 
 ## 10. Alur Permohonan Perubahan Jadwal, Cuti, dan Berhenti Les

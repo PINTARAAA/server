@@ -29,6 +29,24 @@ export const lessonSessionStatusEnum = pgEnum('lesson_session_status', [
 
 export const invoiceStatusEnum = pgEnum('invoice_status', ['ISSUED', 'PAID']);
 
+export const invoicePaymentMethodEnum = pgEnum('invoice_payment_method', [
+  'CASH',
+  'PAYMENT_GATEWAY',
+]);
+
+export const paymentProviderEnum = pgEnum('payment_provider', ['MIDTRANS']);
+
+export const paymentTransactionStatusEnum = pgEnum('payment_transaction_status', [
+  'PENDING',
+  'PENDING_REVIEW',
+  'SETTLED',
+  'EXPIRED',
+  'CANCELLED',
+  'DENIED',
+  'FAILED',
+  'REFUNDED',
+]);
+
 export const tutorPayoutStatusEnum = pgEnum('tutor_payout_status', [
   'ISSUED',
   'PAID',
@@ -41,6 +59,10 @@ export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[numb
 export type OfferStatus = (typeof offerStatusEnum.enumValues)[number];
 export type LessonSessionStatus = (typeof lessonSessionStatusEnum.enumValues)[number];
 export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
+export type InvoicePaymentMethod = (typeof invoicePaymentMethodEnum.enumValues)[number];
+export type PaymentProvider = (typeof paymentProviderEnum.enumValues)[number];
+export type PaymentTransactionStatus =
+  (typeof paymentTransactionStatusEnum.enumValues)[number];
 export type TutorPayoutStatus = (typeof tutorPayoutStatusEnum.enumValues)[number];
 
 export const lessonRequestTypeEnum = pgEnum('lesson_request_type', [
@@ -137,6 +159,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'LESSON_REQUEST_REVOKED',
   'TUTOR_OFFER',
   'INVOICE_ISSUED',
+  'INVOICE_PAID',
   'SESSION_ATTENDANCE_VERIFICATION',
 ]);
 

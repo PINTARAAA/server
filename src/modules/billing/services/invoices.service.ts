@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm';
@@ -13,6 +14,7 @@ import type { DrizzleDB } from '../../../infrastructure/database/database.provid
 import {
   invoiceItems,
   invoices,
+  paymentTransactions,
   users,
 } from '../../../infrastructure/database/schema/index.js';
 import type { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
@@ -23,6 +25,8 @@ import type {
   InvoicePeriodListResponseDto,
   InvoicePeriodSummaryDto,
 } from '../dto/invoice-response.dto.js';
+import { PaymentsService } from '../../payments/payments.service.js';
+import { toInvoicePaymentDto } from '../../payments/payment.mapper.js';
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -37,7 +41,12 @@ function splitSubjectNames(value: string): string[] {
 
 @Injectable()
 export class InvoicesService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  private readonly logger = new Logger(InvoicesService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly paymentsService: PaymentsService,
+  ) {}
 
   async findAll(
     query: ListInvoicesQueryDto,
@@ -77,7 +86,7 @@ export class InvoicesService {
     return detail;
   }
 
-  async markPaid(id: string): Promise<InvoiceDetailDto> {
+  async markPaid(id: string, actor?: AuthUser): Promise<InvoiceDetailDto> {
     const [existing] = await this.db
       .select({ id: invoices.id, status: invoices.status })
       .from(invoices)
@@ -89,10 +98,30 @@ export class InvoicesService {
 
     if (existing.status !== 'PAID') {
       const now = new Date();
-      await this.db
+      const updated = await this.db
         .update(invoices)
-        .set({ status: 'PAID', paidAt: now, updatedAt: now })
-        .where(eq(invoices.id, id));
+        .set({
+          status: 'PAID',
+          paidAt: now,
+          paymentMethod: 'CASH',
+          paymentProvider: null,
+          paidBy: actor?.id ?? null,
+          updatedAt: now,
+        })
+        .where(and(eq(invoices.id, id), eq(invoices.status, 'ISSUED')))
+        .returning({ id: invoices.id });
+      if (updated.length > 0) {
+        await this.paymentsService.expireActiveTransactions(id).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.warn(
+            `Gagal expire transaksi pembayaran aktif invoice ${id}: ${message}`,
+          );
+        });
+        await this.paymentsService.notifyInvoicePaid(id).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          this.logger.warn(`Gagal mengirim notifikasi invoice lunas ${id}: ${message}`);
+        });
+      }
     }
 
     return this.getDetail(id);
@@ -243,6 +272,13 @@ export class InvoicesService {
         asc(invoiceItems.id),
       );
 
+    const [latestPayment] = await this.db
+      .select()
+      .from(paymentTransactions)
+      .where(eq(paymentTransactions.invoiceId, id))
+      .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
+      .limit(1);
+
     const students = new Map<
       string,
       InvoiceDetailDto['students'][number]
@@ -286,6 +322,10 @@ export class InvoicesService {
       dueDate: base.dueDate,
       issuedAt: base.issuedAt,
       paidAt: base.paidAt,
+      paymentMethod: base.paymentMethod,
+      paymentProvider: base.paymentProvider,
+      paidBy: base.paidBy,
+      payment: latestPayment ? toInvoicePaymentDto(latestPayment) : null,
       students: [...students.values()],
     };
   }
@@ -309,6 +349,9 @@ export class InvoicesService {
       dueDate: invoice.dueDate,
       issuedAt: toIso(invoice.issuedAt),
       paidAt: invoice.paidAt ? toIso(invoice.paidAt) : null,
+      paymentMethod: invoice.paymentMethod,
+      paymentProvider: invoice.paymentProvider,
+      paidBy: invoice.paidBy,
     };
   }
 }

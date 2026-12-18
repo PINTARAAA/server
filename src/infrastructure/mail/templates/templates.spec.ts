@@ -72,6 +72,24 @@ describe('mail templates', () => {
     expect(result.text).toContain('Lihat invoice');
   });
 
+  it('renders invoice paid email with method and date', () => {
+    const result = renderMailTemplate('invoice-paid', {
+      recipientName: 'Ibu Ani',
+      invoiceNumber: 'INV/202601/0001',
+      period: '2026-01',
+      total: 140000,
+      paidAt: '2026-02-03T03:15:00.000Z',
+      paymentMethod: 'PAYMENT_GATEWAY',
+      link: 'https://app.test/dashboard/invoices/inv-1',
+    });
+
+    expect(result.subject).toContain('INV/202601/0001');
+    expect(result.html).toContain('140.000');
+    expect(result.html).toContain('Pembayaran online');
+    expect(result.html).toContain('3 Februari 2026');
+    expect(result.text).toContain('Pembayaran invoice les periode Januari 2026');
+  });
+
   it('renders session attendance verification with formatted date, time, and subjects', () => {
     const result = renderMailTemplate('session-attendance-verification', {
       recipientName: 'Ibu <Budi>',

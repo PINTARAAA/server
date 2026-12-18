@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -23,6 +24,9 @@ import {
   InvoicePeriodListResponseDto,
 } from '../dto/invoice-response.dto.js';
 import { InvoicesService } from '../services/invoices.service.js';
+import { PaymentsService } from '../../payments/payments.service.js';
+import { InvoicePaymentInitDto } from '../../payments/dto/payment-response.dto.js';
+import { SyncInvoicePaymentDto } from '../../payments/dto/sync-payment.dto.js';
 
 @ApiTags('invoices')
 @ApiBearerAuth('access-token')
@@ -34,7 +38,10 @@ import { InvoicesService } from '../services/invoices.service.js';
 @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Role is not allowed' })
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) {}
+  constructor(
+    private readonly invoicesService: InvoicesService,
+    private readonly paymentsService: PaymentsService,
+  ) {}
 
   @ApiOperation({ summary: 'List own invoices (Parent)' })
   @ApiResponse({ status: 200, type: InvoiceListResponseDto })
@@ -72,6 +79,37 @@ export class InvoicesController {
     return this.invoicesService.findOneForParent(user, id);
   }
 
+  @ApiOperation({ summary: 'Start online payment for own invoice (Parent)' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 201, type: InvoicePaymentInitDto })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Invoice belongs to another parent' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Invoice not found' })
+  @Roles('PARENT')
+  @Post('my/:id/payment')
+  createPayment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<InvoicePaymentInitDto> {
+    return this.paymentsService.createPaymentForParent(user, id);
+  }
+
+  @ApiOperation({ summary: 'Sync own invoice online payment status (Parent)' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: InvoiceDetailDto })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Invoice belongs to another parent' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Invoice not found' })
+  @Roles('PARENT')
+  @Post('my/:id/payment/sync')
+  @HttpCode(200)
+  async syncPayment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SyncInvoicePaymentDto,
+  ): Promise<InvoiceDetailDto> {
+    await this.paymentsService.syncPaymentForParent(user, id, dto?.orderId);
+    return this.invoicesService.findOneForParent(user, id);
+  }
+
   @ApiOperation({ summary: 'List all invoices' })
   @ApiResponse({ status: 200, type: InvoiceListResponseDto })
   @Roles('ADMIN')
@@ -100,6 +138,21 @@ export class InvoicesController {
     return this.invoicesService.findOne(id);
   }
 
+  @ApiOperation({ summary: 'Sync invoice online payment status (Admin)' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: InvoiceDetailDto })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Invoice not found' })
+  @Roles('ADMIN')
+  @Post(':id/payment/sync')
+  @HttpCode(200)
+  async syncPaymentForAdmin(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SyncInvoicePaymentDto,
+  ): Promise<InvoiceDetailDto> {
+    await this.paymentsService.syncPaymentForAdmin(id, dto?.orderId);
+    return this.invoicesService.findOne(id);
+  }
+
   @ApiOperation({ summary: 'Mark an invoice as paid (Admin)' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: InvoiceDetailDto })
@@ -107,7 +160,10 @@ export class InvoicesController {
   @Roles('ADMIN')
   @Post(':id/pay')
   @HttpCode(200)
-  markPaid(@Param('id', ParseUUIDPipe) id: string): Promise<InvoiceDetailDto> {
-    return this.invoicesService.markPaid(id);
+  markPaid(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<InvoiceDetailDto> {
+    return this.invoicesService.markPaid(id, user);
   }
 }

@@ -66,6 +66,16 @@ export interface InvoiceIssuedMailData {
   link: string;
 }
 
+export interface InvoicePaidMailData {
+  recipientName: string;
+  invoiceNumber: string;
+  period: string;
+  total: number;
+  paidAt: string;
+  paymentMethod: 'CASH' | 'PAYMENT_GATEWAY' | null;
+  link: string;
+}
+
 export interface SessionAttendanceVerificationMailData {
   recipientName: string;
   studentName: string;
@@ -103,6 +113,7 @@ export interface MailTemplatePayloadMap {
   'lesson-request-notification': LessonRequestMailData;
   'tutor-offer': TutorOfferMailData;
   'invoice-issued': InvoiceIssuedMailData;
+  'invoice-paid': InvoicePaidMailData;
   'session-attendance-verification': SessionAttendanceVerificationMailData;
   'lesson-request-reminder': LessonRequestReminderMailData;
   'invoice-due-soon': InvoiceReminderMailData;
@@ -120,6 +131,10 @@ export type TutorOfferMailInput = Omit<TutorOfferMailData, 'link'> & {
 };
 
 export type InvoiceIssuedMailInput = Omit<InvoiceIssuedMailData, 'link'> & {
+  linkPath: string;
+};
+
+export type InvoicePaidMailInput = Omit<InvoicePaidMailData, 'link'> & {
   linkPath: string;
 };
 
@@ -148,6 +163,7 @@ export type MailRequest =
   | { template: 'lesson-request-notification'; data: LessonRequestMailInput }
   | { template: 'tutor-offer'; data: TutorOfferMailInput }
   | { template: 'invoice-issued'; data: InvoiceIssuedMailInput }
+  | { template: 'invoice-paid'; data: InvoicePaidMailInput }
   | {
       template: 'session-attendance-verification';
       data: SessionAttendanceVerificationMailInput;

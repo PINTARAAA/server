@@ -8,7 +8,10 @@ import {
   formatRupiah,
   formatSchedule,
 } from '../../infrastructure/mail/templates/render.js';
-import type { NotificationType } from '../../infrastructure/database/schema/index.js';
+import type {
+  InvoicePaymentMethod,
+  NotificationType,
+} from '../../infrastructure/database/schema/index.js';
 
 export interface NotificationContent {
   title: string;
@@ -163,6 +166,28 @@ export function buildInvoiceIssuedContent(params: {
   return {
     title: `Invoice ${params.invoiceNumber} diterbitkan`,
     body: `Invoice untuk periode ${periodLabel} sebesar ${total} (${params.sessionCount} sesi) telah diterbitkan dan jatuh tempo pada ${dueDate}.`,
+    linkPath: params.linkPath,
+  };
+}
+
+export function paymentMethodLabel(method: InvoicePaymentMethod | null): string {
+  return method === 'PAYMENT_GATEWAY' ? 'pembayaran online' : 'tunai';
+}
+
+export function buildInvoicePaidContent(params: {
+  invoiceNumber: string;
+  period: string;
+  total: number;
+  paidAt: string;
+  paymentMethod: InvoicePaymentMethod | null;
+  linkPath: string;
+}): NotificationContent {
+  const periodLabel = formatPeriod(params.period);
+  const total = formatRupiah(params.total);
+  const paidDate = formatDateId(params.paidAt.slice(0, 10));
+  return {
+    title: `Pembayaran invoice ${params.invoiceNumber} diterima`,
+    body: `Invoice periode ${periodLabel} sebesar ${total} telah dilunasi melalui ${paymentMethodLabel(params.paymentMethod)} pada ${paidDate}.`,
     linkPath: params.linkPath,
   };
 }
