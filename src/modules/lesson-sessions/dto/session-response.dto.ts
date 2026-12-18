@@ -129,3 +129,22 @@ export class LessonSessionListResponseDto {
   @ApiProperty({ example: 1 })
   totalPages!: number;
 }
+
+export class SessionFilterOptionDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: 'Budi' })
+  name!: string;
+}
+
+export class SessionFilterOptionsDto {
+  @ApiProperty({ type: [SessionFilterOptionDto] })
+  students!: SessionFilterOptionDto[];
+
+  @ApiProperty({ type: [SessionFilterOptionDto] })
+  tutors!: SessionFilterOptionDto[];
+
+  @ApiProperty({ type: [SessionFilterOptionDto] })
+  subjects!: SessionFilterOptionDto[];
+}

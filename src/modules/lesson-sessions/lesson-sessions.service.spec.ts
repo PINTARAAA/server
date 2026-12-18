@@ -175,7 +175,7 @@ function createSelectMock(results: unknown[][]) {
     }
     return chain;
   });
-  return { select, chains };
+  return { select, selectDistinct: select, chains };
 }
 
 function createInsertMock(results: unknown[][] = []) {
@@ -335,7 +335,7 @@ describe('LessonSessionsService', () => {
     ]);
   });
 
-  it('does not count admin submission as tutor verification', async () => {
+  it('automatically verifies the tutor when admin records a PRESENT session', async () => {
     const { service, txInsert } = buildService({
       selectResults: [
         [slotRow],
@@ -363,8 +363,8 @@ describe('LessonSessionsService', () => {
     );
     expect(sessionInsert?.values).toMatchObject({
       status: 'PENDING_VERIFICATION',
-      tutorVerifiedBy: null,
-      tutorVerifiedAt: null,
+      tutorVerifiedBy: 'tutor-1',
+      tutorVerifiedAt: expect.any(Date),
     });
   });
 
@@ -528,15 +528,18 @@ describe('LessonSessionsService', () => {
     });
   });
 
-  it('completes a session when tutor verifies after parent verification', async () => {
-    const parentVerifiedSession = sessionRow({
+  it('completes a legacy pending session and auto-verifies the tutor when parent verifies', async () => {
+    const legacyPendingSession = sessionRow({
       tutorVerifiedBy: null,
       tutorVerifiedAt: null,
-      parentVerifiedBy: 'parent-1',
-      parentVerifiedAt: now,
+      parentVerifiedBy: null,
+      parentVerifiedAt: null,
     });
     const { service, txUpdate } = buildService({
-      txSelectResults: [contextRows({ session: parentVerifiedSession }), [tariffRow]],
+      txSelectResults: [
+        contextRows({ session: legacyPendingSession }),
+        [tariffRow],
+      ],
       selectResults: [
         contextRows({
           session: sessionRow({
@@ -553,9 +556,20 @@ describe('LessonSessionsService', () => {
       ],
     });
 
-    const result = await service.verifySession(tutorUser, 'session-1');
+    const result = await service.verifySession(parentUser, 'session-1');
 
     expect(result.status).toBe('COMPLETED');
+    const verificationUpdate = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions &&
+        call.values?.parentVerifiedBy === 'parent-1',
+    );
+    expect(verificationUpdate?.values).toMatchObject({
+      tutorVerifiedBy: 'tutor-1',
+      tutorVerifiedAt: expect.any(Date),
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: expect.any(Date),
+    });
     const completionUpdate = txUpdate.calls.find(
       (call) =>
         call.table === lessonSessions && call.values?.status === 'COMPLETED',
@@ -567,7 +581,7 @@ describe('LessonSessionsService', () => {
     });
   });
 
-  it('keeps the session pending when only one party has verified', async () => {
+  it('is idempotent when parent has already verified', async () => {
     const parentVerifiedSession = sessionRow({
       tutorVerifiedBy: null,
       tutorVerifiedAt: null,
@@ -581,7 +595,6 @@ describe('LessonSessionsService', () => {
 
     const result = await service.verifySession(parentUser, 'session-1');
 
-    // Already verified by parent, so idempotent no-op.
     expect(result.status).toBe('PENDING_VERIFICATION');
     expect(txUpdate.update).not.toHaveBeenCalled();
   });
@@ -599,7 +612,7 @@ describe('LessonSessionsService', () => {
     ).toBe(false);
   });
 
-  it('rejects verification by a non-owner tutor or parent', async () => {
+  it('rejects verification by a tutor or non-owner parent', async () => {
     const { service } = buildService({
       txSelectResults: [
         contextRows({ session: sessionRow({ tutorVerifiedBy: null, tutorVerifiedAt: null }) }),
@@ -714,7 +727,7 @@ describe('LessonSessionsService', () => {
     });
   });
 
-  it('rejects admin marking COMPLETED before both parties verify', async () => {
+  it('rejects admin marking COMPLETED before parent verifies', async () => {
     const pendingSession = sessionRow({
       status: 'PENDING_VERIFICATION',
       parentVerifiedBy: null,
@@ -766,5 +779,84 @@ describe('LessonSessionsService', () => {
 
     expect(result.data).toEqual([]);
     expect(dbSelect.chains[0].where).toHaveBeenCalled();
+  });
+
+  it('supports combined search, filters, and sorting', async () => {
+    const dbSelect = createSelectMock([[], [], [], [{ total: 0 }]]);
+    const storage = createStorageMock();
+    const service = new LessonSessionsService(
+      { select: dbSelect.select } as unknown as DrizzleDB,
+      storage as unknown as StorageService,
+    );
+
+    const result = await service.findAll(adminUser, {
+      page: 1,
+      limit: 20,
+      search: 'Matematika',
+      sortBy: 'studentName',
+      sortOrder: 'asc',
+      subjectId: 'subject-1',
+      tutorId: 'tutor-1',
+      verificationStatus: 'PARENT_PENDING',
+    });
+
+    expect(result.data).toEqual([]);
+    expect(dbSelect.chains[2].where).toHaveBeenCalled();
+    expect(dbSelect.chains[2].orderBy).toHaveBeenCalled();
+  });
+
+  it('rejects an unsupported sort column', async () => {
+    const dbSelect = createSelectMock([]);
+    const storage = createStorageMock();
+    const service = new LessonSessionsService(
+      { select: dbSelect.select } as unknown as DrizzleDB,
+      storage as unknown as StorageService,
+    );
+
+    await expect(
+      service.findAll(adminUser, { sortBy: 'unknown' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('returns role-aware filter options', async () => {
+    const dbSelect = createSelectMock([
+      [{ id: 'student-1', name: 'Budi' }],
+      [{ id: 'tutor-1', name: 'Tutor Baru' }],
+      [{ id: 'subject-1', name: 'Matematika' }],
+    ]);
+    const storage = createStorageMock();
+    const service = new LessonSessionsService(
+      {
+        select: dbSelect.select,
+        selectDistinct: dbSelect.selectDistinct,
+      } as unknown as DrizzleDB,
+      storage as unknown as StorageService,
+    );
+
+    const result = await service.getFilterOptions(adminUser);
+
+    expect(result).toEqual({
+      students: [{ id: 'student-1', name: 'Budi' }],
+      tutors: [{ id: 'tutor-1', name: 'Tutor Baru' }],
+      subjects: [{ id: 'subject-1', name: 'Matematika' }],
+    });
+
+    const tutorSelect = createSelectMock([
+      [],
+      [{ id: 'student-1', name: 'Budi' }],
+      [{ id: 'subject-1', name: 'Matematika' }],
+    ]);
+    const tutorService = new LessonSessionsService(
+      {
+        select: tutorSelect.select,
+        selectDistinct: tutorSelect.selectDistinct,
+      } as unknown as DrizzleDB,
+      storage as unknown as StorageService,
+    );
+
+    const tutorResult = await tutorService.getFilterOptions(tutorUser);
+
+    expect(tutorResult.tutors).toEqual([]);
+    expect(tutorResult.students).toEqual([{ id: 'student-1', name: 'Budi' }]);
   });
 });

@@ -8,8 +8,28 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  type SQL,
+} from 'drizzle-orm';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
+import {
+  buildSearchCondition,
+  escapeLikePattern,
+  resolveOrderBy,
+} from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
@@ -36,6 +56,7 @@ import type { UpdateSessionAttendanceDto } from '../dto/update-session-attendanc
 import type {
   LessonSessionDto,
   LessonSessionSubjectDto,
+  SessionFilterOptionsDto,
 } from '../dto/session-response.dto.js';
 import {
   ALLOWED_SESSION_PHOTO_MIME_TYPES,
@@ -217,8 +238,8 @@ export class LessonSessionsService {
           photoSizeBytes,
           recordedBy: user.id,
           recordedAt: now,
-          tutorVerifiedBy: isPresent && user.role === 'TUTOR' ? user.id : null,
-          tutorVerifiedAt: isPresent && user.role === 'TUTOR' ? now : null,
+          tutorVerifiedBy: isPresent ? slot.tutorId : null,
+          tutorVerifiedAt: isPresent ? now : null,
           createdAt: now,
           updatedAt: now,
         });
@@ -278,7 +299,83 @@ export class LessonSessionsService {
     if (query.studentId) {
       conditions.push(eq(students.id, query.studentId));
     }
+    if (query.tutorId) {
+      conditions.push(eq(studentAssignments.tutorId, query.tutorId));
+    }
+    if (query.subjectId) {
+      conditions.push(
+        exists(
+          this.db
+            .select({ sessionId: lessonSessionSubjects.lessonSessionId })
+            .from(lessonSessionSubjects)
+            .where(
+              and(
+                eq(lessonSessionSubjects.lessonSessionId, lessonSessions.id),
+                eq(lessonSessionSubjects.subjectId, query.subjectId),
+              ),
+            ),
+        ),
+      );
+    }
+    if (query.verificationStatus === 'PARENT_PENDING') {
+      conditions.push(eq(lessonSessions.status, 'PENDING_VERIFICATION'));
+      conditions.push(isNull(lessonSessions.parentVerifiedAt));
+    } else if (query.verificationStatus === 'VERIFIED') {
+      conditions.push(isNotNull(lessonSessions.tutorVerifiedAt));
+      conditions.push(isNotNull(lessonSessions.parentVerifiedAt));
+    }
+
+    const keyword = query.search?.trim();
+    const searchCondition = buildSearchCondition(query.search, [
+      students.name,
+      users.name,
+      lessonSessions.material,
+    ]);
+    if (keyword) {
+      const pattern = `%${escapeLikePattern(keyword)}%`;
+      const subjectCondition = exists(
+        this.db
+          .select({ sessionId: lessonSessionSubjects.lessonSessionId })
+          .from(lessonSessionSubjects)
+          .innerJoin(
+            subjects,
+            eq(lessonSessionSubjects.subjectId, subjects.id),
+          )
+          .where(
+            and(
+              eq(lessonSessionSubjects.lessonSessionId, lessonSessions.id),
+              ilike(subjects.name, pattern),
+            ),
+          ),
+      );
+      conditions.push(
+        searchCondition
+          ? (or(searchCondition, subjectCondition) ?? subjectCondition)
+          : subjectCondition,
+      );
+    }
+
     const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const orderBy = query.sortBy
+      ? [
+          resolveOrderBy(query.sortBy, query.sortOrder, {
+            allowed: {
+              sessionDate: lessonSessions.sessionDate,
+              startTime: lessonSessions.startTime,
+              studentName: students.name,
+              tutorName: users.name,
+              status: lessonSessions.status,
+              pricePerSession: lessonSessions.pricePerSession,
+              tutorFee: lessonSessions.tutorFee,
+              createdAt: lessonSessions.createdAt,
+            },
+            default: {
+              column: lessonSessions.sessionDate,
+              direction: 'desc',
+            },
+          }),
+        ]
+      : [desc(lessonSessions.sessionDate), desc(lessonSessions.startTime)];
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
@@ -304,10 +401,7 @@ export class LessonSessionsService {
         .innerJoin(students, eq(studentRegistrations.studentId, students.id))
         .innerJoin(users, eq(studentAssignments.tutorId, users.id))
         .where(where)
-        .orderBy(
-          desc(lessonSessions.sessionDate),
-          desc(lessonSessions.startTime),
-        )
+        .orderBy(...orderBy)
         .limit(limit)
         .offset((page - 1) * limit),
       this.db
@@ -322,6 +416,7 @@ export class LessonSessionsService {
           eq(studentAssignments.registrationId, studentRegistrations.id),
         )
         .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+        .innerJoin(users, eq(studentAssignments.tutorId, users.id))
         .where(where),
     ]);
 
@@ -347,6 +442,54 @@ export class LessonSessionsService {
     };
   }
 
+  async getFilterOptions(user: AuthUser): Promise<SessionFilterOptionsDto> {
+    const studentConditions: SQL[] = [];
+    if (user.role === 'TUTOR') {
+      studentConditions.push(
+        inArray(
+          students.id,
+          this.db
+            .select({ studentId: studentRegistrations.studentId })
+            .from(studentAssignments)
+            .innerJoin(
+              studentRegistrations,
+              eq(studentAssignments.registrationId, studentRegistrations.id),
+            )
+            .where(eq(studentAssignments.tutorId, user.id)),
+        ),
+      );
+    } else if (user.role === 'PARENT') {
+      studentConditions.push(eq(students.parentId, user.id));
+    }
+
+    const [studentRows, tutorRows, subjectOptions] = await Promise.all([
+      this.db
+        .selectDistinct({ id: students.id, name: students.name })
+        .from(students)
+        .where(
+          studentConditions.length > 0 ? and(...studentConditions) : undefined,
+        )
+        .orderBy(asc(students.name)),
+      user.role === 'ADMIN'
+        ? this.db
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(eq(users.role, 'TUTOR'))
+            .orderBy(asc(users.name))
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
+      this.db
+        .select({ id: subjects.id, name: subjects.name })
+        .from(subjects)
+        .orderBy(asc(subjects.name)),
+    ]);
+
+    return {
+      students: studentRows,
+      tutors: tutorRows,
+      subjects: subjectOptions,
+    };
+  }
+
   async findOne(user: AuthUser, id: string): Promise<LessonSessionDto> {
     const context = await this.getSessionContext(this.db, id);
     this.ensureViewAccess(user, context);
@@ -363,23 +506,13 @@ export class LessonSessionsService {
     await this.db.transaction(async (tx) => {
       const context = await this.getSessionContext(tx, id);
 
-      if (user.role === 'TUTOR') {
-        if (context.assignment.tutorId !== user.id) {
-          throw new ForbiddenException('Sesi les bukan milik Anda');
-        }
-      } else if (user.role === 'PARENT') {
-        if (context.student.parentId !== user.id) {
-          throw new ForbiddenException('Sesi les bukan milik anak Anda');
-        }
-      } else {
-        throw new ForbiddenException('Role tidak dapat memverifikasi sesi');
+      if (user.role !== 'PARENT') {
+        throw new ForbiddenException('Hanya Wali yang dapat memverifikasi sesi');
       }
-
-      const now = new Date();
-      if (user.role === 'TUTOR' && context.session.tutorVerifiedAt) {
-        return;
+      if (context.student.parentId !== user.id) {
+        throw new ForbiddenException('Sesi les bukan milik anak Anda');
       }
-      if (user.role === 'PARENT' && context.session.parentVerifiedAt) {
+      if (context.session.parentVerifiedAt) {
         return;
       }
 
@@ -387,49 +520,34 @@ export class LessonSessionsService {
         throw new ConflictException('Sesi tidak menunggu verifikasi');
       }
 
-      const tutorVerifiedAt =
-        user.role === 'TUTOR' ? now : context.session.tutorVerifiedAt;
-      const parentVerifiedAt =
-        user.role === 'PARENT' ? now : context.session.parentVerifiedAt;
-      const bothVerified = Boolean(tutorVerifiedAt && parentVerifiedAt);
+      const now = new Date();
+      await tx
+        .update(lessonSessions)
+        .set({
+          tutorVerifiedBy:
+            context.session.tutorVerifiedBy ?? context.assignment.tutorId,
+          tutorVerifiedAt: context.session.tutorVerifiedAt ?? now,
+          parentVerifiedBy: user.id,
+          parentVerifiedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, id));
 
-      if (user.role === 'TUTOR') {
-        await tx
-          .update(lessonSessions)
-          .set({
-            tutorVerifiedBy: user.id,
-            tutorVerifiedAt: now,
-            updatedAt: now,
-          })
-          .where(eq(lessonSessions.id, id));
-      } else {
-        await tx
-          .update(lessonSessions)
-          .set({
-            parentVerifiedBy: user.id,
-            parentVerifiedAt: now,
-            updatedAt: now,
-          })
-          .where(eq(lessonSessions.id, id));
-      }
-
-      if (bothVerified) {
-        const sessionDate = formatDateOnly(
-          context.session.sessionDate as unknown as string | Date,
-        );
-        const tariff = await this.findTariff(tx, context.level.id, sessionDate);
-        await tx
-          .update(lessonSessions)
-          .set({
-            status: 'COMPLETED',
-            tariffId: tariff.id,
-            pricePerSession: tariff.pricePerSession,
-            tutorFee: tariff.tutorFee,
-            sessionDurationMinutes: tariff.sessionDurationMinutes,
-            updatedAt: now,
-          })
-          .where(eq(lessonSessions.id, id));
-      }
+      const sessionDate = formatDateOnly(
+        context.session.sessionDate as unknown as string | Date,
+      );
+      const tariff = await this.findTariff(tx, context.level.id, sessionDate);
+      await tx
+        .update(lessonSessions)
+        .set({
+          status: 'COMPLETED',
+          tariffId: tariff.id,
+          pricePerSession: tariff.pricePerSession,
+          tutorFee: tariff.tutorFee,
+          sessionDurationMinutes: tariff.sessionDurationMinutes,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, id));
     });
 
     return this.loadDetail(id);
@@ -468,12 +586,9 @@ export class LessonSessionsService {
       const now = new Date();
 
       if (dto.status === 'COMPLETED') {
-        if (
-          !context.session.tutorVerifiedAt ||
-          !context.session.parentVerifiedAt
-        ) {
+        if (!context.session.parentVerifiedAt) {
           throw new ConflictException(
-            'Sesi harus diverifikasi Tutor dan Wali terlebih dahulu',
+            'Sesi harus diverifikasi Wali terlebih dahulu',
           );
         }
         if (!context.session.material || !context.session.photoKey) {
@@ -491,6 +606,9 @@ export class LessonSessionsService {
             pricePerSession: tariff.pricePerSession,
             tutorFee: tariff.tutorFee,
             sessionDurationMinutes: tariff.sessionDurationMinutes,
+            tutorVerifiedBy:
+              context.session.tutorVerifiedBy ?? context.assignment.tutorId,
+            tutorVerifiedAt: context.session.tutorVerifiedAt ?? now,
             recordedBy: user.id,
             recordedAt: now,
             updatedAt: now,
@@ -511,8 +629,8 @@ export class LessonSessionsService {
             pricePerSession: null,
             tutorFee: null,
             sessionDurationMinutes: null,
-            tutorVerifiedBy: null,
-            tutorVerifiedAt: null,
+            tutorVerifiedBy: context.assignment.tutorId,
+            tutorVerifiedAt: now,
             parentVerifiedBy: null,
             parentVerifiedAt: null,
             recordedBy: user.id,

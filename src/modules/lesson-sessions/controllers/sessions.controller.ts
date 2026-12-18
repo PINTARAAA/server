@@ -23,6 +23,7 @@ import { UpdateSessionAttendanceDto } from '../dto/update-session-attendance.dto
 import {
   LessonSessionDto,
   LessonSessionListResponseDto,
+  SessionFilterOptionsDto,
 } from '../dto/session-response.dto.js';
 
 @ApiTags('sessions')
@@ -46,6 +47,16 @@ export class SessionsController {
     @Query() query: ListSessionsQueryDto,
   ) {
     return this.lessonSessionsService.findAll(user, query);
+  }
+
+  @ApiOperation({ summary: 'Get filter options for lesson sessions' })
+  @ApiResponse({ status: 200, type: SessionFilterOptionsDto })
+  @Roles('ADMIN', 'TUTOR', 'PARENT')
+  @Get('filter-options')
+  getFilterOptions(
+    @CurrentUser() user: AuthUser,
+  ): Promise<SessionFilterOptionsDto> {
+    return this.lessonSessionsService.getFilterOptions(user);
   }
 
   @ApiOperation({ summary: 'Get lesson session detail' })
@@ -82,13 +93,13 @@ export class SessionsController {
     return new StreamableFile(stream);
   }
 
-  @ApiOperation({ summary: 'Verify a pending lesson session as tutor or parent' })
+  @ApiOperation({ summary: 'Verify a pending lesson session as parent' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: LessonSessionDto })
-  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another user' })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another parent' })
   @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
   @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Session is not awaiting verification or tariff not found' })
-  @Roles('TUTOR', 'PARENT')
+  @Roles('PARENT')
   @Post(':id/verify')
   @HttpCode(200)
   verify(
