@@ -256,3 +256,27 @@ export function buildInvoiceReminderContent(params: {
     linkPath: params.linkPath,
   };
 }
+
+export function buildSessionReminderContent(params: {
+  studentName: string;
+  tutorName: string;
+  dayOfWeek: number;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  subjectNames: string[];
+  linkPath: string;
+}): NotificationContent {
+  const schedule = formatSchedule(
+    params.dayOfWeek,
+    params.startTime,
+    params.endTime,
+  );
+  const sessionDate = formatDateId(params.sessionDate);
+  const subjects = params.subjectNames.join(', ') || '-';
+  return {
+    title: `Pengingat sesi les ${params.studentName}`,
+    body: `${params.studentName} dijadwalkan les bersama ${params.tutorName} pada ${schedule} tanggal ${sessionDate}. Mapel: ${subjects}. Sesi akan segera dimulai.`,
+    linkPath: params.linkPath,
+  };
+}

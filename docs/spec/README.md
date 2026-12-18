@@ -20,6 +20,8 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Infrastruktur email & template | [`10-mail.md`](./10-mail.md) | Implemented | Lintas fase |
 | Otomasi terjadwal (worker/cron) | [`11-scheduled-jobs.md`](./11-scheduled-jobs.md) | Implemented | Fase 7 |
 | Data siswa | [`12-student-data.md`](./12-student-data.md) | Implemented | Fase 2 |
+| Notifikasi WhatsApp (WAHA) | [`13-whatsapp.md`](./13-whatsapp.md) | Implemented | Fase 9 |
+| Pengingat sesi les | [`14-session-reminder.md`](./14-session-reminder.md) | Implemented | Fase 10 |
 
 Arti status:
 
@@ -121,28 +123,51 @@ Aturan:
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Ya | — | Connection string PostgreSQL |
 | `JWT_SECRET` | Ya | — | Secret JWT access token |
-| `JWT_ACCESS_TTL_SECONDS` | Tidak | `900` | Masa berlaku access token (detik) |
-| `REFRESH_TTL_DAYS` | Tidak | `14` | Masa berlaku refresh token (hari) |
-| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link email; boleh dipisah koma |
+| `JWT_ACCESS_TTL_SECONDS` | Tidak | `900` | Masa berlaku access token (detik, > 0) |
+| `REFRESH_TTL_DAYS` | Tidak | `14` | Masa berlaku refresh token (hari, > 0) |
+| `NODE_ENV` | Tidak | — | `development` atau `production`; `production` membuat cookie refresh `secure` dan docs API nonaktif secara default |
 | `PORT` | Tidak | `3000` | Port server |
+| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link email/WA; boleh dipisah koma |
 | `ENABLE_API_DOCS` | Tidak | aktif di luar production | `true`/`false` untuk dokumentasi API |
-| `MAIL_DRIVER` | Tidak | `log` | `smtp` untuk pengiriman nyata; `log` hanya mencatat metadata email |
+| `MAIL_DRIVER` | Tidak | `log` | Enum `log` \| `smtp`; `smtp` untuk pengiriman nyata, `log` hanya mencatat metadata email |
 | `SMTP_HOST` | Ya jika `smtp` | — | Host SMTP; untuk Resend: `smtp.resend.com` |
-| `SMTP_PORT` | Tidak | `587` | Port SMTP; untuk Resend umumnya `465` |
-| `SMTP_SECURE` | Tidak | `true` jika port `465` | `true` untuk TLS langsung, `false` untuk STARTTLS |
+| `SMTP_PORT` | Tidak | `587` | Port SMTP (1–65535); untuk Resend umumnya `465` |
+| `SMTP_SECURE` | Tidak | `true` jika port `465` | Boolean `true/1/yes` atau `false/0/no`; `true` untuk TLS langsung, `false` untuk STARTTLS |
 | `SMTP_USER` | Tidak | — | Username SMTP; untuk Resend: `resend` |
 | `SMTP_PASSWORD` | Tidak | — | Password SMTP; untuk Resend: API key |
 | `MAIL_FROM_NAME` | Tidak | `Pintara` | Nama pengirim |
 | `MAIL_FROM_EMAIL` | Ya jika `smtp` | — | Alamat pengirim pada domain yang terverifikasi di Resend |
 | `MAIL_REPLY_TO` | Tidak | — | Alamat reply-to opsional |
-| `REMINDERS_ENABLED` | Tidak | `true` | `false` menonaktifkan seluruh job otomasi terjadwal |
-| `REMINDERS_CRON` | Tidak | `0 * * * *` | Ekspresi cron 6 field untuk tick otomasi |
+| `WHATSAPP_DRIVER` | Tidak | `log` | Enum `log` \| `waha`; `log` hanya mencatat metadata, `waha` mengirim ke WAHA |
+| `WAHA_BASE_URL` | Ya jika `waha` | — | URL WAHA (http/https) tanpa trailing slash |
+| `WAHA_API_KEY` | Tidak | — | Bila diisi, dikirim sebagai header `X-Api-Key` |
+| `WAHA_SESSION` | Tidak | `default` | Nama sesi WAHA |
+| `WHATSAPP_TIMEOUT_MS` | Tidak | `10000` | Batas waktu request HTTP ke WAHA (1–60000 ms) |
+| `STORAGE_DRIVER` | Tidak | `local` | Enum `local` \| `s3`; `s3` wajib `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` |
+| `STORAGE_DIR` | Tidak | `./storage` | Direktori penyimpanan untuk driver `local` |
+| `S3_ENDPOINT` | Tidak | — | Endpoint S3-compatible; kosongkan untuk AWS default |
+| `S3_REGION` | Tidak | `ap-southeast-1` | Region S3 |
+| `S3_BUCKET` | Ya jika `s3` | — | Nama bucket S3 |
+| `S3_ACCESS_KEY_ID` | Ya jika `s3` | — | Access key ID S3 |
+| `S3_SECRET_ACCESS_KEY` | Ya jika `s3` | — | Secret access key S3 |
+| `S3_FORCE_PATH_STYLE` | Tidak | `false` | `true`/`false`; hanya nilai `true` yang dianggap aktif |
+| `REMINDERS_ENABLED` | Tidak | `true` | Boolean `true/1/yes` atau `false/0/no` (kosong = `true`); `false` menonaktifkan seluruh job otomasi terjadwal |
+| `REMINDERS_CRON` | Tidak | `0 * * * *` | Ekspresi cron valid (5/6 field) untuk tick otomasi |
 | `REMINDERS_START_DATE` | Tidak | tanggal UTC saat start | Batas bawah `due_date` invoice yang boleh diproses pengingat (`YYYY-MM-DD`) |
-| `REMINDER_REQUEST_HOURS` | Tidak | `24` | Ambang jam tanpa respons sebelum pengingat permohonan dibuat |
+| `REMINDER_REQUEST_HOURS` | Tidak | `24` | Ambang jam tanpa respons sebelum pengingat permohonan dibuat (integer > 0) |
+| `SESSION_REMINDER_ENABLED` | Tidak | `true` | Boolean `true/1/yes` atau `false/0/no` (kosong = `true`); `false` menonaktifkan job pengingat sesi les |
+| `SESSION_REMINDER_LEAD_MINUTES` | Tidak | `60` | Jarak pengingat sebelum sesi mulai (1–1440 menit) |
+| `SESSION_REMINDER_CRON` | Tidak | `*/5 * * * *` | Ekspresi cron valid (5/6 field) untuk tick pengingat sesi |
+| `SESSION_REMINDER_TIMEZONE` | Tidak | `Asia/Jakarta` | IANA timezone untuk jam jadwal les |
 | `ADMIN_NAME` | Seed | `Admin` | Nama admin awal |
 | `ADMIN_EMAIL` | Seed* | — | Email admin awal |
 | `ADMIN_PHONE` | Seed* | — | Telepon admin awal |
 | `ADMIN_PASSWORD` | Seed | — | Password admin awal |
+| `SEED_TARIFF_EFFECTIVE_FROM` | Tidak | `2026-01-01` | Tanggal efektif tarif awal seed master data (`YYYY-MM-DD`) |
+| `MIDTRANS_SERVER_KEY` | Untuk pembayaran | — | Server key Midtrans; wajib saat membuat/mengecek transaksi pembayaran |
+| `MIDTRANS_IS_PRODUCTION` | Tidak | `false` | Boolean `true/1/yes` atau `false/0/no`; `false` = sandbox |
+| `MIDTRANS_SNAP_BASE_URL` | Tidak | sandbox: `https://app.sandbox.midtrans.com`; production: `https://app.midtrans.com` | Override base URL Snap |
+| `MIDTRANS_API_BASE_URL` | Tidak | sandbox: `https://api.sandbox.midtrans.com`; production: `https://api.midtrans.com` | Override base URL API Midtrans |
 
 \* Seed membutuhkan minimal salah satu dari `ADMIN_EMAIL` atau `ADMIN_PHONE`.
 

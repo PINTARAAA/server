@@ -21,6 +21,9 @@ function createChain(result: unknown) {
     value: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
       Promise.resolve(result).then(resolve, reject),
   });
+  chain.catch = vi.fn(
+    (reject?: (reason: unknown) => unknown) => Promise.resolve(result).catch(reject),
+  );
   return chain;
 }
 
@@ -50,8 +53,21 @@ function build(options: {
     }),
   } as unknown as DrizzleDB;
   const mailService = { sendRequest: vi.fn(async () => undefined) };
-  const service = new NotificationsService(db, mailService as never);
-  return { service, db, mailService, insertChain, updateChains, selectChains };
+  const whatsappService = { send: vi.fn(async () => undefined) };
+  const service = new NotificationsService(
+    db,
+    mailService as never,
+    whatsappService as never,
+  );
+  return {
+    service,
+    db,
+    mailService,
+    whatsappService,
+    insertChain,
+    updateChains,
+    selectChains,
+  };
 }
 
 describe('NotificationsService', () => {
@@ -112,6 +128,167 @@ describe('NotificationsService', () => {
     );
     expect(updateChains[0]?.set).toHaveBeenCalledWith(
       expect.objectContaining({ emailSentAt: expect.any(Date), emailError: null }),
+    );
+  });
+
+
+  it('sends WhatsApp for newly inserted notifications and records status', async () => {
+    const { service, whatsappService, updateChains } = build({
+      insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
+      updateResults: [undefined],
+    });
+
+    const result = await service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      linkPath: '/dashboard/invoices/inv-1',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [
+        {
+          userId: 'user-1',
+          name: 'Ibu Ani',
+          email: null,
+          phone: '0812-3456-7890',
+        },
+      ],
+      dedupeKey: () => 'key-1',
+      sendWhatsApp: true,
+    });
+
+    expect(result).toEqual({ created: 1, failed: false });
+    expect(whatsappService.send).toHaveBeenCalledWith('6281234567890', {
+      title: 'Judul',
+      body: 'Isi',
+      linkPath: '/dashboard/invoices/inv-1',
+    });
+    expect(updateChains[0]?.set).toHaveBeenCalledWith({
+      whatsappSentAt: expect.any(Date),
+      whatsappError: null,
+    });
+  });
+
+  it('records truncated WhatsApp error without failing notification', async () => {
+    const { service, whatsappService, updateChains } = build({
+      insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
+      updateResults: [undefined],
+    });
+    whatsappService.send.mockRejectedValueOnce(new Error('x'.repeat(1200)));
+
+    const result = await service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [{ userId: 'user-1', name: 'Ibu Ani', phone: '081234567890' }],
+      dedupeKey: () => 'key-1',
+      sendWhatsApp: true,
+    });
+
+    expect(result).toEqual({ created: 1, failed: false });
+    expect(updateChains[0]?.set).toHaveBeenCalledWith({
+      whatsappError: 'x'.repeat(1000),
+    });
+  });
+
+  it('skips WhatsApp for missing/invalid phone, disabled flag, and duplicates', async () => {
+    const disabled = build({
+      insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
+    });
+    await disabled.service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [{ userId: 'user-1', name: 'Ibu Ani', phone: '081234567890' }],
+      dedupeKey: () => 'key-1',
+    });
+    expect(disabled.whatsappService.send).not.toHaveBeenCalled();
+    expect(disabled.updateChains).toHaveLength(0);
+
+    const invalidPhone = build({
+      insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
+    });
+    await invalidPhone.service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [
+        { userId: 'user-1', name: 'Ibu Ani', phone: '123' },
+        { userId: 'user-2', name: 'Ibu Dewi', phone: null },
+      ],
+      dedupeKey: (id) => `key-${id}`,
+      sendWhatsApp: true,
+    });
+    expect(invalidPhone.whatsappService.send).not.toHaveBeenCalled();
+    expect(invalidPhone.updateChains).toHaveLength(0);
+
+    const duplicate = build({
+      insertResult: [],
+    });
+    await duplicate.service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [{ userId: 'user-1', name: 'Ibu Ani', phone: '081234567890' }],
+      dedupeKey: () => 'key-1',
+      sendWhatsApp: true,
+    });
+    expect(duplicate.whatsappService.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps email and WhatsApp delivery independent on failure', async () => {
+    const { service, mailService, whatsappService, updateChains } = build({
+      insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
+      updateResults: [undefined, undefined],
+    });
+    mailService.sendRequest.mockRejectedValueOnce(new Error('smtp down'));
+
+    const result = await service.notify({
+      type: 'INVOICE_ISSUED',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'INVOICE',
+      entityId: 'inv-1',
+      recipients: [
+        {
+          userId: 'user-1',
+          name: 'Ibu Ani',
+          email: 'ani@example.com',
+          phone: '081234567890',
+        },
+      ],
+      dedupeKey: () => 'key-1',
+      sendEmail: () => ({
+        template: 'invoice-issued',
+        data: {
+          recipientName: 'Ibu Ani',
+          invoiceNumber: 'INV/202601/0001',
+          period: '2026-01',
+          total: 35000,
+          dueDate: '2026-01-31',
+          sessionCount: 1,
+          linkPath: '/dashboard/invoices/inv-1',
+        },
+      }),
+      sendWhatsApp: true,
+    });
+
+    expect(result).toEqual({ created: 1, failed: false });
+    expect(whatsappService.send).toHaveBeenCalledTimes(1);
+    const updates = updateChains.map((chain) => chain.set.mock.calls[0]?.[0]);
+    expect(updates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ emailError: 'smtp down' }),
+        expect.objectContaining({ whatsappSentAt: expect.any(Date) }),
+      ]),
     );
   });
 

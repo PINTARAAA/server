@@ -17,11 +17,17 @@ const config = {
   cron: '0 * * * *',
   startDate: '2026-01-01',
   requestHours: 24,
+  sessionEnabled: true,
+  sessionLeadMinutes: 60,
+  sessionCron: '*/5 * * * *',
+  sessionTimezone: 'Asia/Jakarta',
 };
 
 const lockClient = { release: vi.fn(), query: vi.fn() };
 
-function buildService(overrides: { enabled?: boolean } = {}) {
+function buildService(
+  overrides: { enabled?: boolean; sessionEnabled?: boolean } = {},
+) {
   const tx = { tx: true };
   const order: string[] = [];
   const expiry = {
@@ -48,6 +54,12 @@ function buildService(overrides: { enabled?: boolean } = {}) {
       return 4;
     }),
   };
+  const sessionReminders = {
+    createReminders: vi.fn(async () => {
+      order.push('session');
+      return 5;
+    }),
+  };
   const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) =>
     cb(tx),
   );
@@ -55,11 +67,16 @@ function buildService(overrides: { enabled?: boolean } = {}) {
   const service = new ScheduledJobsService(
     db,
     {} as Pool,
-    { ...config, enabled: overrides.enabled ?? true },
+    {
+      ...config,
+      enabled: overrides.enabled ?? true,
+      sessionEnabled: overrides.sessionEnabled ?? true,
+    },
     expiry as never,
     requestReminders as never,
     invoiceReminders as never,
     outboxDispatcher as never,
+    sessionReminders as never,
   );
   return {
     service,
@@ -70,6 +87,7 @@ function buildService(overrides: { enabled?: boolean } = {}) {
     requestReminders,
     invoiceReminders,
     outboxDispatcher,
+    sessionReminders,
   };
 }
 
@@ -146,6 +164,66 @@ describe('ScheduledJobsService', () => {
     expect(order).toEqual(['expiry', 'request', 'invoice', 'dispatch']);
     expect(invoiceReminders.createReminders).toHaveBeenCalled();
     expect(releaseSchedulerLock).toHaveBeenCalled();
+  });
+
+
+  it('skips session reminders when disabled or session reminders are disabled', async () => {
+    for (const overrides of [{ enabled: false }, { sessionEnabled: false }]) {
+      const { service, transaction } = buildService(overrides);
+      await expect(service.runSessionReminders()).resolves.toBeUndefined();
+      expect(acquireSchedulerLock).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+    }
+  });
+
+  it('skips session reminder tick when another instance holds the lock', async () => {
+    vi.mocked(acquireSchedulerLock).mockResolvedValue({
+      client: lockClient as never,
+      acquired: false,
+    });
+    const { service, transaction } = buildService();
+
+    await service.runSessionReminders();
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(releaseSchedulerLock).toHaveBeenCalledWith({
+      client: lockClient,
+      acquired: false,
+    });
+  });
+
+  it('creates session reminder outbox and dispatches in one transaction', async () => {
+    const lock = { client: lockClient as never, acquired: true };
+    vi.mocked(acquireSchedulerLock).mockResolvedValue(lock);
+    const { service, order, transaction, sessionReminders, outboxDispatcher } =
+      buildService();
+
+    await service.runSessionReminders();
+
+    expect(order).toEqual(['session', 'dispatch']);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(sessionReminders.createReminders).toHaveBeenCalledWith(
+      { tx: true },
+      expect.any(Date),
+    );
+    expect(outboxDispatcher.dispatch).toHaveBeenCalledWith(
+      { tx: true },
+      expect.any(Date),
+    );
+    const now = sessionReminders.createReminders.mock.calls[0]?.[1] as Date;
+    expect(outboxDispatcher.dispatch.mock.calls[0]?.[1]).toEqual(now);
+    expect(releaseSchedulerLock).toHaveBeenCalledWith(lock);
+  });
+
+  it('logs and releases lock when session reminder transaction fails', async () => {
+    const lock = { client: lockClient as never, acquired: true };
+    vi.mocked(acquireSchedulerLock).mockResolvedValue(lock);
+    const { service, sessionReminders, outboxDispatcher } = buildService();
+    sessionReminders.createReminders.mockRejectedValueOnce(new Error('boom'));
+
+    await expect(service.runSessionReminders()).resolves.toBeUndefined();
+    expect(outboxDispatcher.dispatch).not.toHaveBeenCalled();
+    expect(releaseSchedulerLock).toHaveBeenCalledWith(lock);
   });
 
   it('releases the lock even when releasing throws', async () => {

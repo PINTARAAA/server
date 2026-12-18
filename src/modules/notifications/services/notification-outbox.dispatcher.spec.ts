@@ -47,6 +47,8 @@ function outboxRow(overrides: Record<string, unknown> = {}) {
       id: 'user-1',
       name: 'Tutor A',
       email: 'tutor@example.com',
+      phone: '628123456789',
+      role: 'PARENT',
     },
   };
 }
@@ -70,13 +72,20 @@ type NotifyInput = {
   title: string;
   body: string;
   linkPath: string;
-  recipients: Array<{ userId: string; name: string; email?: string | null }>;
+  recipients: Array<{
+    userId: string;
+    name: string;
+    email?: string | null;
+    phone?: string | null;
+  }>;
   dedupeKey: (recipientId: string) => string;
   sendEmail: (recipient: {
     userId: string;
     name: string;
     email?: string | null;
+    phone?: string | null;
   }) => unknown;
+  sendWhatsApp?: boolean;
 };
 
 describe('NotificationOutboxDispatcher', () => {
@@ -93,8 +102,14 @@ describe('NotificationOutboxDispatcher', () => {
       type: 'LESSON_REQUEST_REMINDER',
       linkPath: '/dashboard/lesson-requests/req-1',
       recipients: [
-        { userId: 'user-1', name: 'Tutor A', email: 'tutor@example.com' },
+        {
+          userId: 'user-1',
+          name: 'Tutor A',
+          email: 'tutor@example.com',
+          phone: '628123456789',
+        },
       ],
+      sendWhatsApp: false,
     });
     expect(input.dedupeKey('user-1')).toBe(
       'lesson-request-reminder:req-1:anchor:user-1',
@@ -135,6 +150,7 @@ describe('NotificationOutboxDispatcher', () => {
 
     const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
     expect(input.type).toBe('INVOICE_OVERDUE');
+    expect(input.sendWhatsApp).toBe(true);
     expect(input.title).toContain('lewat jatuh tempo');
     expect(input.sendEmail(input.recipients[0]!)).toEqual({
       template: 'invoice-overdue',
@@ -142,6 +158,81 @@ describe('NotificationOutboxDispatcher', () => {
         recipientName: 'Tutor A',
         invoiceNumber: 'INV/202603/0001',
         linkPath: '/dashboard/invoices/invoice-1',
+      }),
+    });
+  });
+
+
+  it('does not enable WhatsApp for admin recipients', async () => {
+    const row = outboxRow({
+      type: 'INVOICE_OVERDUE',
+      entityType: 'INVOICE',
+      entityId: 'invoice-1',
+    });
+    row.user = {
+      id: 'admin-1',
+      name: 'Admin',
+      email: 'admin@example.com',
+      phone: '628123456789',
+      role: 'ADMIN',
+    } as never;
+    const { dispatcher, db, notificationsService } = build([row]);
+
+    await expect(dispatcher.dispatch(db as never)).resolves.toBe(1);
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input.sendWhatsApp).toBe(false);
+    expect(input.recipients[0]).toMatchObject({ userId: 'admin-1' });
+  });
+
+
+  it('builds session reminder content, email, and WhatsApp delivery', async () => {
+    const { dispatcher, db, notificationsService } = build([
+      outboxRow({
+        type: 'SESSION_REMINDER',
+        entityType: 'SCHEDULE_SLOT',
+        entityId: 'slot-1',
+        dedupeKey: 'session-reminder:slot-1:2026-03-18:16:00:user-1',
+        payload: {
+          scheduleSlotId: 'slot-1',
+          assignmentId: 'assignment-1',
+          studentName: 'Budi',
+          tutorName: 'Tutor A',
+          dayOfWeek: 3,
+          sessionDate: '2026-03-18',
+          startTime: '16:00',
+          endTime: '17:30',
+          subjectNames: ['Matematika', 'Fisika'],
+          linkPath: '/dashboard/schedule/slot-1',
+        },
+      }),
+    ]);
+
+    await expect(dispatcher.dispatch(db as never)).resolves.toBe(1);
+
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input.type).toBe('SESSION_REMINDER');
+    expect(input.title).toBe('Pengingat sesi les Budi');
+    expect(input.body).toContain('Rabu, 16:00–17:30');
+    expect(input.body).toContain('18 Maret 2026');
+    expect(input.body).toContain('Matematika, Fisika');
+    expect(input.linkPath).toBe('/dashboard/schedule/slot-1');
+    expect(input.sendWhatsApp).toBe(true);
+    expect(input.recipients[0]).toMatchObject({
+      userId: 'user-1',
+      phone: '628123456789',
+    });
+    expect(input.sendEmail(input.recipients[0]!)).toEqual({
+      template: 'session-reminder',
+      data: expect.objectContaining({
+        recipientName: 'Tutor A',
+        studentName: 'Budi',
+        tutorName: 'Tutor A',
+        dayOfWeek: 3,
+        sessionDate: '2026-03-18',
+        startTime: '16:00',
+        endTime: '17:30',
+        subjectNames: ['Matematika', 'Fisika'],
+        linkPath: '/dashboard/schedule/slot-1',
       }),
     });
   });

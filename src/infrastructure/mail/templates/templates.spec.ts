@@ -147,6 +147,33 @@ describe('mail templates', () => {
     expect(overdue.html).toContain('31 Maret 2026');
   });
 
+
+  it('renders session reminder with escaped details, schedule, and link', () => {
+    const result = renderMailTemplate('session-reminder', {
+      recipientName: 'Ibu <Ani>',
+      studentName: 'Budi & Co',
+      tutorName: 'Tutor <A>',
+      dayOfWeek: 3,
+      sessionDate: '2026-03-18',
+      startTime: '16:00:00',
+      endTime: '17:30:00',
+      subjectNames: ['Matematika', 'Fisika'],
+      linkPath: '/dashboard/schedule/slot-1',
+      link: 'https://app.test/dashboard/schedule/slot-1',
+    });
+
+    expect(result.subject).toBe('Pengingat sesi les Budi & Co');
+    expect(result.html).toContain('Ibu &lt;Ani&gt;');
+    expect(result.html).toContain('Tutor &lt;A&gt;');
+    expect(result.html).toContain('Budi &amp; Co');
+    expect(result.html).toContain('18 Maret 2026');
+    expect(result.html).toContain('Rabu, 16:00–17:30');
+    expect(result.html).toContain('Matematika, Fisika');
+    expect(result.html).toContain('https://app.test/dashboard/schedule/slot-1');
+    expect(result.text).toContain('Sesi akan segera dimulai.');
+    expect(result.text).toContain('Lihat jadwal: https://app.test/dashboard/schedule/slot-1');
+  });
+
   it('renders brand, dashboard-token colors, and contact footer in all templates', () => {
     const result = renderMailTemplate('invoice-issued', {
       recipientName: 'Ibu Ani',

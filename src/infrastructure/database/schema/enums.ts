@@ -161,6 +161,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'INVOICE_ISSUED',
   'INVOICE_PAID',
   'SESSION_ATTENDANCE_VERIFICATION',
+  'SESSION_REMINDER',
 ]);
 
 export type NotificationType = (typeof notificationTypeEnum.enumValues)[number];

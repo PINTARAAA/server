@@ -4,6 +4,7 @@ import {
   isValidDateOnly,
   todayUtcDateOnly,
 } from '../lesson-requests/lesson-request.util.js';
+import { isValidTimeZone } from './session-reminder.util.js';
 
 export const REMINDERS_CONFIG = Symbol('REMINDERS_CONFIG');
 
@@ -12,9 +13,16 @@ export interface RemindersConfig {
   cron: string;
   startDate: string;
   requestHours: number;
+  sessionEnabled: boolean;
+  sessionLeadMinutes: number;
+  sessionCron: string;
+  sessionTimezone: string;
 }
 
-function parseEnabled(raw: string | undefined): boolean {
+function parseEnabled(
+  raw: string | undefined,
+  name: string,
+): boolean {
   if (raw === undefined) return true;
   const normalized = raw.trim().toLowerCase();
   if (normalized === '' || ['true', '1', 'yes'].includes(normalized)) {
@@ -23,11 +31,14 @@ function parseEnabled(raw: string | undefined): boolean {
   if (['false', '0', 'no'].includes(normalized)) {
     return false;
   }
-  throw new Error(`Invalid REMINDERS_ENABLED: ${raw}`);
+  throw new Error(`Invalid ${name}: ${raw}`);
 }
 
 export function loadRemindersConfig(config: ConfigService): RemindersConfig {
-  const enabled = parseEnabled(config.get<string>('REMINDERS_ENABLED'));
+  const enabled = parseEnabled(
+    config.get<string>('REMINDERS_ENABLED'),
+    'REMINDERS_ENABLED',
+  );
 
   const cron = config.get<string>('REMINDERS_CRON')?.trim() || '0 * * * *';
   try {
@@ -58,5 +69,47 @@ export function loadRemindersConfig(config: ConfigService): RemindersConfig {
     throw new Error(`Invalid REMINDER_REQUEST_HOURS: ${requestHoursRaw}`);
   }
 
-  return { enabled, cron, startDate, requestHours };
+  const sessionEnabled = parseEnabled(
+    config.get<string>('SESSION_REMINDER_ENABLED'),
+    'SESSION_REMINDER_ENABLED',
+  );
+
+  const sessionLeadRaw = config
+    .get<string>('SESSION_REMINDER_LEAD_MINUTES')
+    ?.trim();
+  const sessionLeadMinutes = sessionLeadRaw ? Number(sessionLeadRaw) : 60;
+  if (
+    !Number.isInteger(sessionLeadMinutes) ||
+    sessionLeadMinutes < 1 ||
+    sessionLeadMinutes > 1440
+  ) {
+    throw new Error(
+      `Invalid SESSION_REMINDER_LEAD_MINUTES: ${sessionLeadRaw}`,
+    );
+  }
+
+  const sessionCron =
+    config.get<string>('SESSION_REMINDER_CRON')?.trim() || '*/5 * * * *';
+  try {
+    new CronTime(sessionCron);
+  } catch {
+    throw new Error(`Invalid SESSION_REMINDER_CRON: ${sessionCron}`);
+  }
+
+  const sessionTimezone =
+    config.get<string>('SESSION_REMINDER_TIMEZONE')?.trim() || 'Asia/Jakarta';
+  if (!isValidTimeZone(sessionTimezone)) {
+    throw new Error(`Invalid SESSION_REMINDER_TIMEZONE: ${sessionTimezone}`);
+  }
+
+  return {
+    enabled,
+    cron,
+    startDate,
+    requestHours,
+    sessionEnabled,
+    sessionLeadMinutes,
+    sessionCron,
+    sessionTimezone,
+  };
 }

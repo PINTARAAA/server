@@ -181,6 +181,7 @@ export class LessonSessionsService {
         parentId: parentUsers.id,
         parentName: parentUsers.name,
         parentEmail: parentUsers.email,
+        parentPhone: parentUsers.phone,
       })
       .from(lessonScheduleSlots)
       .innerJoin(lessonSchedules, eq(lessonScheduleSlots.scheduleId, lessonSchedules.id))
@@ -347,6 +348,7 @@ export class LessonSessionsService {
             userId: slot.parentId,
             name: slot.parentName,
             email: slot.parentEmail,
+            phone: slot.parentPhone,
           },
         ],
         dedupeKey: (recipientId) =>
@@ -355,6 +357,7 @@ export class LessonSessionsService {
           template: 'session-attendance-verification',
           data: { ...attendanceData, recipientName: recipient.name },
         }),
+        sendWhatsApp: true,
       });
     }
 

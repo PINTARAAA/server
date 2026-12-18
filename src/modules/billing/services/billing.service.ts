@@ -28,6 +28,7 @@ import { NotificationsService } from '../../notifications/services/notifications
 import {
   buildInvoicePreview,
   formatInvoiceNumber,
+  generateInvoiceCode,
   groupSessionsByParent,
   lastDayOfMonth,
   parsePeriod,
@@ -114,6 +115,7 @@ export class BillingService {
       const pendingNotifications: Array<{
         parentId: string;
         parentEmail: string | null;
+        parentPhone: string | null;
         recipientName: string;
         invoiceId: string;
         invoiceNumber: string;
@@ -123,7 +125,11 @@ export class BillingService {
       }> = [];
       for (const group of groupSessionsByParent(sessions)) {
         sequence += 1;
-        const invoiceNumber = formatInvoiceNumber(range.period, sequence);
+        const invoiceNumber = formatInvoiceNumber(
+          range.period,
+          sequence,
+          generateInvoiceCode(),
+        );
         const [invoice] = await tx
           .insert(invoices)
           .values({
@@ -162,6 +168,7 @@ export class BillingService {
         pendingNotifications.push({
           parentId: group.parentId,
           parentEmail: group.parentEmail,
+          parentPhone: group.parentPhone,
           recipientName: group.parentName,
           invoiceId: invoice.id,
           invoiceNumber,
@@ -219,6 +226,7 @@ export class BillingService {
               userId: notification.parentId,
               name: notification.recipientName,
               email: notification.parentEmail,
+              phone: notification.parentPhone,
             },
           ],
           dedupeKey: (recipientId) =>
@@ -235,6 +243,7 @@ export class BillingService {
               linkPath,
             },
           }),
+          sendWhatsApp: true,
         });
       }),
     );

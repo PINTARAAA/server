@@ -16,6 +16,10 @@ const config = {
   cron: '0 * * * *',
   startDate: '2026-03-01',
   requestHours: 24,
+  sessionEnabled: true,
+  sessionLeadMinutes: 60,
+  sessionCron: '*/5 * * * *',
+  sessionTimezone: 'Asia/Jakarta',
 };
 
 function invoiceRow(

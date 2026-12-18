@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import type {
   BillingPreviewParentDto,
@@ -28,6 +29,7 @@ export interface UnbilledSessionSnapshot {
   parentId: string;
   parentName: string;
   parentEmail: string | null;
+  parentPhone: string | null;
   tutorId: string;
   tutorName: string;
   subjectNames: string[];
@@ -37,6 +39,7 @@ export interface ParentSessionGroup {
   parentId: string;
   parentName: string;
   parentEmail: string | null;
+  parentPhone: string | null;
   total: number;
   sessions: UnbilledSessionSnapshot[];
 }
@@ -69,8 +72,23 @@ export function lastDayOfMonth(date: Date): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
-export function formatInvoiceNumber(period: string, sequence: number): string {
-  return `INV/${period.replace('-', '')}/${String(sequence).padStart(4, '0')}`;
+const INVOICE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const INVOICE_CODE_LENGTH = 6;
+
+export function generateInvoiceCode(): string {
+  let code = '';
+  for (let index = 0; index < INVOICE_CODE_LENGTH; index += 1) {
+    code += INVOICE_CODE_ALPHABET.charAt(randomInt(INVOICE_CODE_ALPHABET.length));
+  }
+  return code;
+}
+
+export function formatInvoiceNumber(
+  period: string,
+  sequence: number,
+  code: string,
+): string {
+  return `INV/${period.replace('-', '')}/${String(sequence).padStart(4, '0')}-${code}`;
 }
 
 export function groupSessionsByParent(
@@ -84,6 +102,7 @@ export function groupSessionsByParent(
         parentId: session.parentId,
         parentName: session.parentName,
         parentEmail: session.parentEmail ?? null,
+        parentPhone: session.parentPhone ?? null,
         total: 0,
         sessions: [],
       };

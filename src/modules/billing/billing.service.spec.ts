@@ -24,6 +24,7 @@ const sessionRows = [
     parentId: 'parent-1',
     parentName: 'Ibu Ani',
     parentEmail: 'ibu.ani@example.com',
+    parentPhone: '081111111111',
     tutorId: 'tutor-1',
     tutorName: 'Tutor Satu',
   },
@@ -38,6 +39,7 @@ const sessionRows = [
     parentId: 'parent-1',
     parentName: 'Ibu Ani',
     parentEmail: 'ibu.ani@example.com',
+    parentPhone: '081111111111',
     tutorId: 'tutor-1',
     tutorName: 'Tutor Satu',
   },
@@ -52,6 +54,7 @@ const sessionRows = [
     parentId: 'parent-2',
     parentName: 'Bapak Budi',
     parentEmail: 'bapak.budi@example.com',
+    parentPhone: '082222222222',
     tutorId: 'tutor-2',
     tutorName: 'Tutor Dua',
   },
@@ -250,24 +253,38 @@ describe('BillingService', () => {
         type: 'INVOICE_ISSUED',
         entityType: 'INVOICE',
         entityId: 'invoice-p2',
+        sendWhatsApp: true,
         recipients: [
           {
             userId: 'parent-2',
             name: 'Bapak Budi',
             email: 'bapak.budi@example.com',
+            phone: '082222222222',
           },
         ],
       }),
     );
     const invoiceNotifyInput = notificationsService.notify.mock.calls[0]?.[0] as {
-      sendEmail: (recipient: { userId: string; name: string; email?: string | null }) => unknown;
-      recipients: Array<{ userId: string; name: string; email?: string | null }>;
+      sendEmail: (recipient: {
+        userId: string;
+        name: string;
+        email?: string | null;
+        phone?: string | null;
+      }) => unknown;
+      recipients: Array<{
+        userId: string;
+        name: string;
+        email?: string | null;
+        phone?: string | null;
+      }>;
     };
     expect(invoiceNotifyInput.sendEmail(invoiceNotifyInput.recipients[0]!)).toEqual({
       template: 'invoice-issued',
       data: expect.objectContaining({
         recipientName: 'Bapak Budi',
-        invoiceNumber: 'INV/202601/0002',
+        invoiceNumber: expect.stringMatching(
+          /^INV\/202601\/0002-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/,
+        ),
         total: 35000,
         period: '2026-01',
       }),
@@ -287,7 +304,9 @@ describe('BillingService', () => {
     expect(calls[1].values).toMatchObject({
       billingRunId: 'run-1',
       parentId: 'parent-2',
-      invoiceNumber: 'INV/202601/0002',
+      invoiceNumber: expect.stringMatching(
+        /^INV\/202601\/0002-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/,
+      ),
       total: 35000,
       status: 'ISSUED',
       dueDate: '2026-02-28',
@@ -309,7 +328,9 @@ describe('BillingService', () => {
     expect(calls[3].table).toBe(invoices);
     expect(calls[3].values).toMatchObject({
       parentId: 'parent-1',
-      invoiceNumber: 'INV/202601/0003',
+      invoiceNumber: expect.stringMatching(
+        /^INV\/202601\/0003-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/,
+      ),
       total: 75000,
     });
     expect(calls[4].table).toBe(invoiceItems);

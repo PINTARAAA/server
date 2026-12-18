@@ -60,6 +60,8 @@ export const notifications = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     emailSentAt: timestamp('email_sent_at', { withTimezone: true }),
     emailError: text('email_error'),
+    whatsappSentAt: timestamp('whatsapp_sent_at', { withTimezone: true }),
+    whatsappError: text('whatsapp_error'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

@@ -21,6 +21,7 @@ export class NotificationDto {
       'TUTOR_OFFER',
       'INVOICE_ISSUED',
       'SESSION_ATTENDANCE_VERIFICATION',
+      'SESSION_REMINDER',
     ],
     example: 'LESSON_REQUEST_CREATED',
   })

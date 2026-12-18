@@ -71,6 +71,31 @@ describe('MailService', () => {
     expect(sent?.html).toContain('https://app.test/dashboard/sessions/session-1');
   });
 
+
+  it('sends session reminder with prefixed dashboard link', async () => {
+    const send = vi.fn(async () => undefined);
+    const transport: MailTransport = { send };
+    const service = new MailService(transport, createConfig());
+
+    await service.sendSessionReminder('tutor@example.com', {
+      recipientName: 'Tutor A',
+      studentName: 'Budi',
+      tutorName: 'Tutor A',
+      dayOfWeek: 3,
+      sessionDate: '2026-03-18',
+      startTime: '16:00:00',
+      endTime: '17:30:00',
+      subjectNames: ['Matematika'],
+      linkPath: '/dashboard/schedule/slot-1',
+    });
+
+    const sent = send.mock.calls[0]?.[0];
+    expect(sent?.to).toBe('tutor@example.com');
+    expect(sent?.subject).toBe('Pengingat sesi les Budi');
+    expect(sent?.html).toContain('https://app.test/dashboard/schedule/slot-1');
+    expect(sent?.text).toContain('18 Maret 2026');
+  });
+
   it('skips sending when email is empty', async () => {
     const send = vi.fn(async () => undefined);
     const transport: MailTransport = { send };

@@ -92,6 +92,7 @@ describe('LessonRequestNotificationsService', () => {
     expect(input.dedupeKey('tutor-1')).toBe(
       'lesson-request:req-1:REQUEST_CREATED:activity-1:tutor-1',
     );
+    expect((input as { sendWhatsApp?: boolean }).sendWhatsApp).not.toBe(true);
     expect(input.sendEmail(input.recipients[0]!)).toEqual({
       template: 'lesson-request-notification',
       data: expect.objectContaining({

@@ -500,6 +500,7 @@ export class PaymentsService {
         invoice: invoices,
         parentName: users.name,
         parentEmail: users.email,
+        parentPhone: users.phone,
       })
       .from(invoices)
       .innerJoin(users, eq(invoices.parentId, users.id))
@@ -540,6 +541,7 @@ export class PaymentsService {
           userId: invoice.parentId,
           name: row.parentName,
           email: row.parentEmail,
+          phone: row.parentPhone,
         },
       ],
       dedupeKey: (recipientId) => `invoice-paid:${invoice.id}:${recipientId}`,
@@ -555,6 +557,7 @@ export class PaymentsService {
           linkPath,
         },
       }),
+      sendWhatsApp: true,
     });
   }
 }

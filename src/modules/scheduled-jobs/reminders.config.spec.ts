@@ -17,6 +17,10 @@ describe('loadRemindersConfig', () => {
       cron: '0 * * * *',
       startDate: todayUtcDateOnly(),
       requestHours: 24,
+      sessionEnabled: true,
+      sessionLeadMinutes: 60,
+      sessionCron: '*/5 * * * *',
+      sessionTimezone: 'Asia/Jakarta',
     });
   });
 
@@ -42,6 +46,52 @@ describe('loadRemindersConfig', () => {
     expect(() =>
       loadRemindersConfig(createConfig({ REMINDERS_CRON: 'not a cron' })),
     ).toThrow('Invalid REMINDERS_CRON');
+  });
+
+
+  it('parses session reminder configuration', () => {
+    const config = loadRemindersConfig(
+      createConfig({
+        SESSION_REMINDER_ENABLED: 'false',
+        SESSION_REMINDER_LEAD_MINUTES: '90',
+        SESSION_REMINDER_CRON: '*/10 * * * *',
+        SESSION_REMINDER_TIMEZONE: 'Asia/Makassar',
+      }),
+    );
+    expect(config.sessionEnabled).toBe(false);
+    expect(config.sessionLeadMinutes).toBe(90);
+    expect(config.sessionCron).toBe('*/10 * * * *');
+    expect(config.sessionTimezone).toBe('Asia/Makassar');
+  });
+
+  it('validates session reminder lead, cron, and timezone', () => {
+    for (const value of ['0', '1441', '1.5', 'abc']) {
+      expect(() =>
+        loadRemindersConfig(
+          createConfig({ SESSION_REMINDER_LEAD_MINUTES: value }),
+        ),
+      ).toThrow('Invalid SESSION_REMINDER_LEAD_MINUTES');
+    }
+    expect(
+      loadRemindersConfig(
+        createConfig({ SESSION_REMINDER_LEAD_MINUTES: '1440' }),
+      ).sessionLeadMinutes,
+    ).toBe(1440);
+    expect(() =>
+      loadRemindersConfig(
+        createConfig({ SESSION_REMINDER_CRON: 'not a cron' }),
+      ),
+    ).toThrow('Invalid SESSION_REMINDER_CRON');
+    expect(() =>
+      loadRemindersConfig(
+        createConfig({ SESSION_REMINDER_TIMEZONE: 'Mars/Olympus' }),
+      ),
+    ).toThrow('Invalid SESSION_REMINDER_TIMEZONE');
+    expect(() =>
+      loadRemindersConfig(
+        createConfig({ SESSION_REMINDER_ENABLED: 'maybe' }),
+      ),
+    ).toThrow('Invalid SESSION_REMINDER_ENABLED');
   });
 
   it('validates REMINDERS_START_DATE', () => {

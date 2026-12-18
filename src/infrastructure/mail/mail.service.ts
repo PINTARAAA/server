@@ -10,6 +10,7 @@ import {
   type MailTemplateName,
   type MailTemplatePayloadMap,
   type SessionAttendanceVerificationMailInput,
+  type SessionReminderMailInput,
   type TutorOfferMailInput,
 } from './mail.types.js';
 import { renderMailTemplate } from './templates/index.js';
@@ -133,6 +134,17 @@ export class MailService {
     });
   }
 
+  async sendSessionReminder(
+    email: string | null | undefined,
+    data: SessionReminderMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'session-reminder', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
   async sendRequest(
     email: string | null | undefined,
     request: MailRequest,
@@ -154,6 +166,8 @@ export class MailService {
         return this.sendInvoiceDueSoon(email, request.data);
       case 'invoice-overdue':
         return this.sendInvoiceOverdue(email, request.data);
+      case 'session-reminder':
+        return this.sendSessionReminder(email, request.data);
       default: {
         const exhaustive: never = request;
         return exhaustive;

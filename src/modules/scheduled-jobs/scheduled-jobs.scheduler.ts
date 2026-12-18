@@ -11,6 +11,7 @@ import { REMINDERS_CONFIG, type RemindersConfig } from './reminders.config.js';
 import { ScheduledJobsService } from './scheduled-jobs.service.js';
 
 export const REMINDERS_CRON_JOB = 'reminders';
+export const SESSION_REMINDER_CRON_JOB = 'session-reminders';
 
 @Injectable()
 export class ScheduledJobsScheduler implements OnModuleInit, OnModuleDestroy {
@@ -23,24 +24,44 @@ export class ScheduledJobsScheduler implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    const job = new CronJob(this.config.cron, () => {
-      void this.scheduledJobsService.runAll().catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Tick otomasi terjadwal gagal: ${message}`);
-      });
-    });
-    this.schedulerRegistry.addCronJob(REMINDERS_CRON_JOB, job);
-    job.start();
+    this.registerCronJob(REMINDERS_CRON_JOB, this.config.cron, () =>
+      this.scheduledJobsService.runAll(),
+    );
+    this.registerCronJob(
+      SESSION_REMINDER_CRON_JOB,
+      this.config.sessionCron,
+      () => this.scheduledJobsService.runSessionReminders(),
+    );
     this.logger.log(
       `Scheduler otomasi terdaftar (cron: ${this.config.cron}, enabled: ${this.config.enabled})`,
+    );
+    this.logger.log(
+      `Scheduler pengingat sesi terdaftar (cron: ${this.config.sessionCron}, enabled: ${this.config.sessionEnabled})`,
     );
   }
 
   onModuleDestroy(): void {
-    try {
-      this.schedulerRegistry.deleteCronJob(REMINDERS_CRON_JOB);
-    } catch {
-      this.logger.warn('Cron job reminders sudah tidak terdaftar');
+    for (const name of [REMINDERS_CRON_JOB, SESSION_REMINDER_CRON_JOB]) {
+      try {
+        this.schedulerRegistry.deleteCronJob(name);
+      } catch {
+        this.logger.warn(`Cron job ${name} sudah tidak terdaftar`);
+      }
     }
+  }
+
+  private registerCronJob(
+    name: string,
+    cron: string,
+    run: () => Promise<void>,
+  ): void {
+    const job = new CronJob(cron, () => {
+      void run().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Tick ${name} gagal: ${message}`);
+      });
+    });
+    this.schedulerRegistry.addCronJob(name, job);
+    job.start();
   }
 }

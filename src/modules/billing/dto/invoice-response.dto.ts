@@ -10,7 +10,7 @@ export class InvoiceListItemDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   id!: string;
 
-  @ApiProperty({ example: 'INV/202601/0001' })
+  @ApiProperty({ example: 'INV/202601/0001-7KQ2M9' })
   invoiceNumber!: string;
 
   @ApiProperty({ example: '2026-01' })

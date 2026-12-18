@@ -7,6 +7,7 @@ import { LessonRequestExpiryService } from '../lesson-requests/services/lesson-r
 import { NotificationOutboxDispatcher } from '../notifications/services/notification-outbox.dispatcher.js';
 import { InvoiceRemindersService } from './invoice-reminders.service.js';
 import { LessonRequestRemindersService } from './lesson-request-reminders.service.js';
+import { SessionRemindersService } from './session-reminders.service.js';
 import { REMINDERS_CONFIG, type RemindersConfig } from './reminders.config.js';
 import {
   acquireSchedulerLock,
@@ -31,6 +32,7 @@ export class ScheduledJobsService {
     private readonly requestRemindersService: LessonRequestRemindersService,
     private readonly invoiceRemindersService: InvoiceRemindersService,
     private readonly outboxDispatcher: NotificationOutboxDispatcher,
+    private readonly sessionRemindersService: SessionRemindersService,
   ) {}
 
   async runAll(): Promise<void> {
@@ -90,6 +92,52 @@ export class ScheduledJobsService {
     } finally {
       this.logger.log(
         `Tick otomasi terjadwal selesai dalam ${Date.now() - startedAt} ms`,
+      );
+      await this.release(lock);
+    }
+  }
+
+
+  async runSessionReminders(): Promise<void> {
+    if (!this.config.enabled || !this.config.sessionEnabled) {
+      this.logger.debug('Pengingat sesi nonaktif; tick dilewati');
+      return;
+    }
+
+    let lock: SchedulerLock;
+    try {
+      lock = await acquireSchedulerLock(this.pool);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Gagal mengambil advisory lock scheduler: ${message}`);
+      return;
+    }
+
+    if (!lock.acquired) {
+      this.logger.warn('Advisory lock scheduler dipegang instance lain; tick pengingat sesi dilewati');
+      await this.release(lock);
+      return;
+    }
+
+    const startedAt = Date.now();
+    try {
+      const now = new Date();
+      try {
+        const result = await this.db.transaction(async (tx) => {
+          const created = await this.sessionRemindersService.createReminders(tx, now);
+          const processed = await this.outboxDispatcher.dispatch(tx, now);
+          return { created, processed };
+        });
+        this.logger.log(
+          `Job pengingat sesi selesai: ${result.created} outbox baru, ${result.processed} diproses (${Date.now() - startedAt} ms)`,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Job pengingat sesi gagal: ${message}`);
+      }
+    } finally {
+      this.logger.log(
+        `Tick pengingat sesi selesai dalam ${Date.now() - startedAt} ms`,
       );
       await this.release(lock);
     }

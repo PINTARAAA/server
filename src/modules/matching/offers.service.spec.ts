@@ -225,6 +225,9 @@ describe('OffersService', () => {
       sendEmail: (recipient: { userId: string; name: string; email?: string | null }) => unknown;
       recipients: Array<{ userId: string; name: string; email?: string | null }>;
     };
+    expect(
+      (offerNotifyInput as { sendWhatsApp?: boolean }).sendWhatsApp,
+    ).not.toBe(true);
     expect(offerNotifyInput.sendEmail(offerNotifyInput.recipients[0]!)).toEqual({
       template: 'tutor-offer',
       data: expect.objectContaining({

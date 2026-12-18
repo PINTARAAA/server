@@ -10,10 +10,12 @@ import type {
   LessonRequestReminderMailInput,
   LessonRequestType,
   MailRequest,
+  SessionReminderMailInput,
 } from '../../../infrastructure/mail/mail.types.js';
 import {
   buildInvoiceReminderContent,
   buildLessonRequestReminderContent,
+  buildSessionReminderContent,
 } from '../notification-content.js';
 import { NotificationsService, type NotificationRecipient } from './notifications.service.js';
 
@@ -23,6 +25,11 @@ const REQUEST_TYPES: LessonRequestType[] = [
   'LEAVE',
   'LEAVE_CHANGE',
   'TERMINATION',
+];
+const WHATSAPP_REMINDER_TYPES: NotificationType[] = [
+  'INVOICE_DUE_SOON',
+  'INVOICE_OVERDUE',
+  'SESSION_REMINDER',
 ];
 
 function asString(value: unknown, fallback = ''): string {
@@ -137,6 +144,59 @@ function buildInvoiceReminder(
   };
 }
 
+
+function buildSessionReminder(
+  row: typeof notificationOutbox.$inferSelect,
+  payload: Record<string, unknown>,
+): ReminderContentAndEmail {
+  const studentName = asString(payload.studentName, 'Siswa');
+  const tutorName = asString(payload.tutorName, 'Tutor');
+  const dayOfWeek = asNumber(payload.dayOfWeek, 1);
+  const sessionDate = asString(payload.sessionDate, '');
+  const startTime = asString(payload.startTime, '00:00');
+  const endTime = asString(payload.endTime, '00:00');
+  const subjectNames = Array.isArray(payload.subjectNames)
+    ? payload.subjectNames.filter(
+        (subject): subject is string => typeof subject === 'string',
+      )
+    : [];
+  const linkPath = asString(
+    payload.linkPath,
+    `/dashboard/schedule/${row.entityId}`,
+  );
+  const content = buildSessionReminderContent({
+    studentName,
+    tutorName,
+    dayOfWeek,
+    sessionDate,
+    startTime,
+    endTime,
+    subjectNames,
+    linkPath,
+  });
+  const mailData: Omit<SessionReminderMailInput, 'recipientName'> = {
+    studentName,
+    tutorName,
+    dayOfWeek,
+    sessionDate,
+    startTime,
+    endTime,
+    subjectNames,
+    linkPath,
+  };
+  return {
+    type: 'SESSION_REMINDER',
+    ...content,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    payload,
+    requestFor: (recipient) => ({
+      template: 'session-reminder',
+      data: { ...mailData, recipientName: recipient.name },
+    }),
+  };
+}
+
 function buildReminder(
   row: typeof notificationOutbox.$inferSelect,
 ): ReminderContentAndEmail {
@@ -151,6 +211,8 @@ function buildReminder(
       return buildInvoiceReminder(row, payload, 'INVOICE_DUE_SOON');
     case 'INVOICE_OVERDUE':
       return buildInvoiceReminder(row, payload, 'INVOICE_OVERDUE');
+    case 'SESSION_REMINDER':
+      return buildSessionReminder(row, payload);
     default:
       throw new Error(`Tipe pengingat tidak didukung: ${row.type}`);
   }
@@ -170,6 +232,8 @@ export class NotificationOutboxDispatcher {
           id: users.id,
           name: users.name,
           email: users.email,
+          phone: users.phone,
+          role: users.role,
         },
       })
       .from(notificationOutbox)
@@ -183,6 +247,9 @@ export class NotificationOutboxDispatcher {
       const outbox = row.outbox;
       try {
         const reminder = buildReminder(outbox);
+        const sendWhatsApp =
+          WHATSAPP_REMINDER_TYPES.includes(reminder.type) &&
+          row.user.role !== 'ADMIN';
         const result = await this.notificationsService.notify({
           type: reminder.type,
           title: reminder.title,
@@ -196,10 +263,12 @@ export class NotificationOutboxDispatcher {
               userId: row.user.id,
               name: row.user.name,
               email: row.user.email,
+              phone: row.user.phone,
             },
           ],
           dedupeKey: () => outbox.dedupeKey,
           sendEmail: reminder.requestFor,
+          sendWhatsApp,
         });
         if (result.failed) {
           this.logger.warn(

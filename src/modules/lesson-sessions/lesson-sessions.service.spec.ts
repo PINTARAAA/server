@@ -79,6 +79,7 @@ const slotRow = {
   parentId: 'parent-1',
   parentName: 'Ibu Budi',
   parentEmail: 'parent@example.com',
+  parentPhone: '081234567890',
 };
 
 const tariffRow = {
@@ -383,18 +384,30 @@ describe('LessonSessionsService', () => {
         entityType: 'LESSON_SESSION',
         entityId: result.id,
         linkPath: `/dashboard/sessions/${result.id}`,
+        sendWhatsApp: true,
         recipients: [
           {
             userId: 'parent-1',
             name: 'Ibu Budi',
             email: 'parent@example.com',
+            phone: '081234567890',
           },
         ],
       }),
     );
     const notifyInput = notificationsService.notify.mock.calls[0]?.[0] as {
-      sendEmail: (recipient: { userId: string; name: string; email?: string | null }) => unknown;
-      recipients: Array<{ userId: string; name: string; email?: string | null }>;
+      sendEmail: (recipient: {
+        userId: string;
+        name: string;
+        email?: string | null;
+        phone?: string | null;
+      }) => unknown;
+      recipients: Array<{
+        userId: string;
+        name: string;
+        email?: string | null;
+        phone?: string | null;
+      }>;
     };
     expect(notifyInput.sendEmail(notifyInput.recipients[0]!)).toEqual({
       template: 'session-attendance-verification',

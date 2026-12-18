@@ -31,6 +31,8 @@ Siswa bukan aktor yang memiliki akun. Data siswa merupakan master mandiri di lua
 - Penerbitan invoice bulanan untuk Wali Murid dan penerbitan rekap honor bulanan untuk Tutor secara terpisah, termasuk pencatatan status pembayaran oleh Admin (tunai) dan pembayaran mandiri Wali Murid melalui payment gateway Midtrans.
 - Permohonan per slot jadwal rutin: perubahan jadwal (sementara/permanen), cuti les, perpendekan/pembatalan cuti, dan berhenti les/berhenti mengajar, termasuk negosiasi/counter-offer antar pihak.
 - Activity log append-only untuk seluruh pengajuan, respons, penolakan, negosiasi, persetujuan, penerapan efek, dan pencabutan permohonan.
+- Notifikasi WhatsApp transaksional untuk event invoice, verifikasi absensi, dan pengingat sesi les.
+- Pengingat sesi les sebelum sesi dimulai kepada Wali Murid dan Tutor melalui notifikasi in-app, email, dan WhatsApp.
 
 ### Belum termasuk (untuk saat ini)
 - Onboarding tutor (tutor langsung ditambahkan oleh Admin).
@@ -38,7 +40,8 @@ Siswa bukan aktor yang memiliki akun. Data siswa merupakan master mandiri di lua
 - Multi-lembaga.
 - Penilaian tutor dan laporan akademik.
 - Perubahan mata pelajaran atau penggantian tutor melalui permohonan; perubahan mapel/tutor tetap melalui alur terpisah.
-- Notifikasi email/push untuk permohonan; informasi permohonan tersedia in-app melalui daftar, detail, dan activity log.
+- Notifikasi push untuk permohonan; notifikasi WhatsApp untuk permohonan jadwal/cuti/berhenti dan tawaran tutor belum termasuk. Informasi permohonan tersedia in-app dan melalui email.
+- Balasan pesan WhatsApp masuk, chatbot, dan broadcast WhatsApp.
 
 ## 4. Alur Akun dan Autentikasi
 
@@ -270,7 +273,7 @@ Ketentuan tarif:
 - Sistem menjalankan pekerjaan terjadwal secara otomatis di server tanpa perlu dipicu manual melalui endpoint.
 - Pekerjaan terjadwal bersifat idempotent: dijalankan ulang atau bersamaan pada beberapa instance server tidak boleh menggandakan data atau pengingat.
 - Kegagalan satu pekerjaan tidak menghentikan pekerjaan terjadwal lain.
-- Semua perhitungan tanggal dan waktu untuk otomasi menggunakan UTC, konsisten dengan aturan permohonan dan invoice.
+- Semua perhitungan tanggal dan waktu untuk otomasi menggunakan UTC, konsisten dengan aturan permohonan dan invoice, kecuali penentuan waktu pengingat sesi les yang memakai zona waktu lembaga (default `Asia/Jakarta`).
 - Pada Fase 7, pekerjaan terjadwal mencatat pengingat sebagai event siap kirim; pengiriman email dan notifikasi in-app dikerjakan pada Fase 8 (notifikasi).
 
 ### 11.2 Kedaluwarsa Otomatis Permohonan
@@ -290,6 +293,13 @@ Ketentuan tarif:
 - Setelah jatuh tempo lewat, sistem menyiapkan pengingat untuk Wali Murid dan rekap untuk seluruh Admin aktif.
 - Setiap tahap pengingat hanya dibuat satu kali per penerima; invoice yang sudah lunas tidak menghasilkan pengingat.
 - Invoice yang jatuh temponya sebelum fitur pengingat diaktifkan tidak diproses mundur agar tidak membanjiri penerima.
+
+### 11.5 Pengingat Sesi Les
+- Sistem mengirim pengingat kepada **Wali Murid dan Tutor aktif** sesuai jadwal rutin aktif, dengan lead time default **60 menit sebelum sesi les dimulai** (dapat dikonfigurasi).
+- Karena catatan sesi les baru dibuat saat absensi dicatat, kejadian les yang akan datang dihitung dari jadwal rutin aktif dengan mempertimbangkan penyesuaian jadwal aktif (perubahan sementara/permanen) serta pemblokiran cuti dan berhenti les.
+- Pengingat tidak dibuat untuk slot/jadwal nonaktif, tanggal yang diblokir cuti atau berhenti, penerima berstatus ditangguhkan, atau tanggal yang sudah memiliki catatan sesi les.
+- Setiap kejadian les diingatkan satu kali untuk setiap penerima; pengingat dikirim melalui notifikasi in-app, email, dan WhatsApp.
+- Jam jadwal les mengikuti zona waktu lembaga (default `Asia/Jakarta`); pengingat tiba sekitar 55–60 menit sebelum sesi dimulai.
 
 ## 12. Status dan Istilah
 
@@ -324,6 +334,8 @@ Ketentuan tarif:
 | Pengingat | Outbox Pengingat | Catatan event pengingat yang sudah dibuat sistem dan siap dikirim pada fase notifikasi |
 | Pengingat Permohonan | Pengingat 24 Jam | Pengingat untuk responder aktif atas permohonan pending yang belum direspons 24 jam sejak proposal terakhir |
 | Pengingat Invoice | H-3 / H-1 / Terlambat | Tahap pengingat invoice belum dibayar sebelum dan sesudah jatuh tempo |
+| Pengingat Sesi Les | Pengingat 60 Menit | Pengingat yang dikirim kepada Wali Murid dan Tutor sebelum sesi les dimulai sesuai lead time yang dikonfigurasi |
+| Notifikasi WhatsApp | Aktif | Kanal notifikasi tambahan melalui gateway WhatsApp untuk event invoice, verifikasi absensi, dan pengingat sesi les |
 
 ## 13. Aturan Bisnis
 
@@ -368,7 +380,10 @@ Ketentuan tarif:
 - Permohonan pending yang terlewati tanggal mulai/efektifnya juga kedaluwarsa otomatis melalui pekerjaan terjadwal di server, tanpa menunggu permohonan dibuka; activity log mencatat pelaku `SYSTEM`.
 - Sistem menyiapkan pengingat untuk permohonan pending yang belum direspons 24 jam setelah pengajuan/counter-offer terakhir; hitungan dimulai ulang saat counter-offer.
 - Sistem menyiapkan pengingat invoice belum dibayar pada H-3 dan H-1 sebelum jatuh tempo untuk Wali Murid, serta setelah jatuh tempo untuk Wali Murid dan rekap Admin; invoice lunas dikecualikan.
-- Seluruh otomasi dan pengingat bersifat idempotent dan memakai tanggal UTC; pengiriman email dan notifikasi in-app dilakukan pada fase notifikasi.
+- Sistem mengirim pengingat sesi les kepada Wali Murid dan Tutor aktif kira-kira 60 menit sebelum sesi dimulai berdasarkan jadwal rutin efektif; kejadian yang diblokir cuti/berhenti atau sudah memiliki catatan sesi tidak diingatkan.
+- Notifikasi WhatsApp dikirim untuk event invoice (Wali Murid), verifikasi absensi hanya kepada Wali Murid setelah Tutor mencatat absensi yang membutuhkan verifikasi, dan pengingat sesi les kepada Wali Murid dan Tutor.
+- Notifikasi WhatsApp tidak dikirim kepada Admin, untuk tawaran tutor, maupun untuk permohonan perubahan jadwal/cuti/berhenti; kegagalan pengiriman WhatsApp tidak menggagalkan aksi utama dan tidak mengubah response API.
+- Seluruh otomasi dan pengingat bersifat idempotent dan memakai tanggal UTC, kecuali penentuan waktu pengingat sesi les yang memakai zona waktu lembaga (default `Asia/Jakarta`); pengiriman email dan notifikasi in-app dilakukan pada fase notifikasi, dan notifikasi WhatsApp pada Fase 9.
 
 ## 14. Roadmap Fase
 
@@ -382,3 +397,34 @@ Ketentuan tarif:
 | Fase 6 | Permohonan perubahan jadwal, cuti, berhenti les/berhenti mengajar, negosiasi/counter-offer, plotting ulang tutor, dan activity log |
 | Fase 7 | Otomasi terjadwal: scheduler server, kedaluwarsa otomatis permohonan, deteksi pengingat permohonan dan invoice ke outbox |
 | Fase 8 | Notifikasi: pengiriman email dan notifikasi in-app untuk event pengingat |
+| Fase 9 | Notifikasi WhatsApp transaksional melalui gateway WAHA untuk event invoice, verifikasi absensi, dan pengingat sesi les |
+| Fase 10 | Pengingat sesi les 60 menit sebelum sesi mulai kepada Wali Murid dan Tutor (in-app, email, WhatsApp) |
+
+## 15. Notifikasi WhatsApp
+
+### 15.1 Prinsip Umum
+- WhatsApp adalah kanal notifikasi tambahan; pengiriman in-app dan email yang sudah ada tetap berjalan.
+- Hanya untuk notifikasi transaksional; tidak untuk broadcast, marketing, balasan pesan masuk, atau chatbot.
+- Penerima WhatsApp hanya Wali Murid dan Tutor; Admin tidak menerima notifikasi WhatsApp.
+- Pengiriman membutuhkan nomor telepon yang valid; nomor tidak valid atau tidak tersedia dilewati tanpa menggagalkan aksi utama.
+- Kegagalan pengiriman WhatsApp dicatat untuk operasional dan tidak mengubah hasil aksi maupun response API; tidak ada retry otomatis pada fase ini.
+- Pengingat dikirim satu kali per notifikasi yang baru dibuat dan mengikuti mekanisme idempotensi notifikasi.
+- Isi pesan ringkas, berbahasa Indonesia, memuat informasi yang diperlukan saja, dan menyertakan tautan ke dashboard.
+
+### 15.2 Event yang Dikirim ke WhatsApp
+
+| Kategori | Event | Penerima |
+| --- | --- | --- |
+| Invoice | Invoice diterbitkan, mendekati jatuh tempo, lewat jatuh tempo, dan invoice lunas | Wali Murid |
+| Absensi | Verifikasi absensi setelah Tutor mencatat absensi yang membutuhkan verifikasi | Wali Murid |
+| Sesi les | Pengingat sesi les sebelum sesi dimulai | Wali Murid dan Tutor |
+
+### 15.3 Event yang Tidak Dikirim ke WhatsApp
+- Tawaran tutor (`TUTOR_OFFER`).
+- Seluruh notifikasi permohonan perubahan jadwal, cuti, perubahan cuti, dan berhenti les, termasuk pengingat permohonan.
+- Seluruh notifikasi yang ditujukan kepada Admin.
+- Email reset password dan notifikasi non-transaksional lainnya.
+
+### 15.4 Operasional
+- Gateway WhatsApp dijalankan sebagai layanan terpisah (WAHA) dan dapat dinonaktifkan tanpa memengaruhi notifikasi in-app maupun email.
+- Konfigurasi teknis, batas waktu, normalisasi nomor, dan pengujian diatur pada SPEC 13.

@@ -3,6 +3,7 @@ import {
   buildInvoicePreview,
   buildPayoutPreview,
   formatInvoiceNumber,
+  generateInvoiceCode,
   groupSessionsByParent,
   groupSessionsByTutor,
   lastDayOfMonth,
@@ -24,6 +25,7 @@ function snapshot(
     parentId: overrides.parentId ?? 'parent-1',
     parentName: overrides.parentName ?? 'Ibu Ani',
     parentEmail: overrides.parentEmail ?? 'parent@example.com',
+    parentPhone: overrides.parentPhone ?? '081234567890',
     tutorId: overrides.tutorId ?? 'tutor-1',
     tutorName: overrides.tutorName ?? 'Tutor Satu',
     subjectNames: overrides.subjectNames ?? ['Matematika'],
@@ -80,9 +82,18 @@ describe('billing util', () => {
     expect(lastDayOfMonth(new Date('2026-12-25T00:00:00.000Z'))).toBe('2026-12-31');
   });
 
-  it('formats invoice numbers per period with a 4-digit sequence', () => {
-    expect(formatInvoiceNumber('2026-01', 1)).toBe('INV/202601/0001');
-    expect(formatInvoiceNumber('2026-01', 12)).toBe('INV/202601/0012');
+  it('formats invoice numbers per period with a 4-digit sequence and unique code', () => {
+    expect(formatInvoiceNumber('2026-01', 1, '7KQ2M9')).toBe('INV/202601/0001-7KQ2M9');
+    expect(formatInvoiceNumber('2026-01', 12, 'AB34CD')).toBe('INV/202601/0012-AB34CD');
+  });
+
+  it('generates 6-character invoice codes without ambiguous characters', () => {
+    const code = generateInvoiceCode();
+    expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+    expect(code).not.toMatch(/[IO01]/);
+
+    const codes = new Set(Array.from({ length: 100 }, () => generateInvoiceCode()));
+    expect(codes.size).toBeGreaterThan(90);
   });
 
   it('groups unbilled sessions per parent and per tutor with totals', () => {

@@ -11,6 +11,10 @@ const config = {
   cron: '0 * * * *',
   startDate: '2026-01-01',
   requestHours: 24,
+  sessionEnabled: true,
+  sessionLeadMinutes: 60,
+  sessionCron: '*/5 * * * *',
+  sessionTimezone: 'Asia/Jakarta',
 };
 
 function requestFixture(overrides: Record<string, unknown> = {}) {

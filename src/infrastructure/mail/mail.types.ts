@@ -98,6 +98,18 @@ export interface LessonRequestReminderMailData {
   link: string;
 }
 
+export interface SessionReminderMailData {
+  recipientName: string;
+  studentName: string;
+  tutorName: string;
+  dayOfWeek: number;
+  sessionDate: string;
+  startTime: string;
+  endTime: string;
+  subjectNames: string[];
+  link: string;
+}
+
 export interface InvoiceReminderMailData {
   recipientName: string;
   invoiceNumber: string;
@@ -118,6 +130,7 @@ export interface MailTemplatePayloadMap {
   'lesson-request-reminder': LessonRequestReminderMailData;
   'invoice-due-soon': InvoiceReminderMailData;
   'invoice-overdue': InvoiceReminderMailData;
+  'session-reminder': SessionReminderMailData;
 }
 
 export type MailTemplateName = keyof MailTemplatePayloadMap;
@@ -159,6 +172,13 @@ export type InvoiceReminderMailInput = Omit<
   linkPath: string;
 };
 
+export type SessionReminderMailInput = Omit<
+  SessionReminderMailData,
+  'link'
+> & {
+  linkPath: string;
+};
+
 export type MailRequest =
   | { template: 'lesson-request-notification'; data: LessonRequestMailInput }
   | { template: 'tutor-offer'; data: TutorOfferMailInput }
@@ -170,4 +190,5 @@ export type MailRequest =
     }
   | { template: 'lesson-request-reminder'; data: LessonRequestReminderMailInput }
   | { template: 'invoice-due-soon'; data: InvoiceReminderMailInput }
-  | { template: 'invoice-overdue'; data: InvoiceReminderMailInput };
+  | { template: 'invoice-overdue'; data: InvoiceReminderMailInput }
+  | { template: 'session-reminder'; data: SessionReminderMailInput };

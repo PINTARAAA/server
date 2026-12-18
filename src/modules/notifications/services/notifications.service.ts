@@ -8,6 +8,8 @@ import {
 } from '../../../infrastructure/database/schema/index.js';
 import type { MailRequest } from '../../../infrastructure/mail/mail.types.js';
 import { MailService } from '../../../infrastructure/mail/mail.service.js';
+import { maskPhone, normalizePhone } from '../../../infrastructure/whatsapp/phone.js';
+import { WhatsAppService } from '../../../infrastructure/whatsapp/whatsapp.service.js';
 import type { ListNotificationsQueryDto } from '../dto/list-notifications-query.dto.js';
 import {
   type NotificationDto,
@@ -18,6 +20,7 @@ export interface NotificationRecipient {
   userId: string;
   name: string;
   email?: string | null;
+  phone?: string | null;
 }
 
 export interface NotifyInput {
@@ -31,6 +34,7 @@ export interface NotifyInput {
   recipients: NotificationRecipient[];
   dedupeKey: (recipientId: string) => string;
   sendEmail?: (recipient: NotificationRecipient) => MailRequest;
+  sendWhatsApp?: boolean;
 }
 
 export interface NotifyResult {
@@ -49,6 +53,7 @@ export class NotificationsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly mailService: MailService,
+    private readonly whatsappService: WhatsAppService,
   ) {}
 
   async notify(input: NotifyInput): Promise<NotifyResult> {
@@ -91,36 +96,74 @@ export class NotificationsService {
           dedupeKey: notifications.dedupeKey,
         });
 
-      if (input.sendEmail && inserted.length > 0) {
+      if (inserted.length > 0) {
         const insertedByRecipient = new Map(
           inserted.map((row) => [row.recipientId, row]),
         );
-        await Promise.all(
-          recipientList.map(async (recipient) => {
-            const insertedRow = insertedByRecipient.get(recipient.userId);
-            if (!insertedRow) return;
-            const email = recipient.email?.trim();
-            if (!email) return;
-            try {
-              const request = input.sendEmail!(recipient);
-              await this.mailService.sendRequest(email, request);
-              await this.db
-                .update(notifications)
-                .set({ emailSentAt: new Date(), emailError: null })
-                .where(eq(notifications.id, insertedRow.id));
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error);
-              this.logger.error(
-                `Gagal mengirim email notifikasi id=${insertedRow.id}: ${message}`,
-              );
-              await this.db
-                .update(notifications)
-                .set({ emailError: message.slice(0, 1000) })
-                .where(eq(notifications.id, insertedRow.id))
-                .catch(() => undefined);
-            }
-          }),
-        );
+        const emailTask =
+          input.sendEmail !== undefined
+            ? Promise.all(
+                recipientList.map(async (recipient) => {
+                  const insertedRow = insertedByRecipient.get(recipient.userId);
+                  if (!insertedRow) return;
+                  const email = recipient.email?.trim();
+                  if (!email) return;
+                  try {
+                    const request = input.sendEmail!(recipient);
+                    await this.mailService.sendRequest(email, request);
+                    await this.db
+                      .update(notifications)
+                      .set({ emailSentAt: new Date(), emailError: null })
+                      .where(eq(notifications.id, insertedRow.id));
+                  } catch (error) {
+                    const message =
+                      error instanceof Error ? error.message : String(error);
+                    this.logger.error(
+                      `Gagal mengirim email notifikasi id=${insertedRow.id}: ${message}`,
+                    );
+                    await this.db
+                      .update(notifications)
+                      .set({ emailError: message.slice(0, 1000) })
+                      .where(eq(notifications.id, insertedRow.id))
+                      .catch(() => undefined);
+                  }
+                }),
+              )
+            : Promise.resolve();
+        const whatsappTask =
+          input.sendWhatsApp === true
+            ? Promise.all(
+                recipientList.map(async (recipient) => {
+                  const insertedRow = insertedByRecipient.get(recipient.userId);
+                  if (!insertedRow) return;
+                  const phone = normalizePhone(recipient.phone);
+                  if (!phone) return;
+                  try {
+                    await this.whatsappService.send(phone, {
+                      title: input.title,
+                      body: input.body,
+                      linkPath: input.linkPath,
+                    });
+                    await this.db
+                      .update(notifications)
+                      .set({ whatsappSentAt: new Date(), whatsappError: null })
+                      .where(eq(notifications.id, insertedRow.id));
+                  } catch (error) {
+                    const message =
+                      error instanceof Error ? error.message : String(error);
+                    this.logger.error(
+                      `Gagal mengirim WhatsApp notifikasi id=${insertedRow.id} to=${maskPhone(phone)}: ${message}`,
+                    );
+                    await this.db
+                      .update(notifications)
+                      .set({ whatsappError: message.slice(0, 1000) })
+                      .where(eq(notifications.id, insertedRow.id))
+                      .catch(() => undefined);
+                  }
+                }),
+              )
+            : Promise.resolve();
+        await Promise.all([emailTask, whatsappTask]);
       }
 
       return { created: inserted.length, failed: false };

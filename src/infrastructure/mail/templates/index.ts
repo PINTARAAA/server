@@ -10,6 +10,7 @@ import { renderPasswordReset } from './password-reset.js';
 import { renderTutorOffer } from './tutor-offer.js';
 import { renderSessionAttendanceVerification } from './session-attendance-verification.js';
 import { renderLessonRequestReminder } from './lesson-request-reminder.js';
+import { renderSessionReminder } from './session-reminder.js';
 import {
   renderInvoiceDueSoon,
   renderInvoiceOverdue,
@@ -47,6 +48,10 @@ export function renderMailTemplate<K extends MailTemplateName>(
     case 'invoice-overdue':
       return renderInvoiceOverdue(
         data as MailTemplatePayloadMap['invoice-overdue'],
+      );
+    case 'session-reminder':
+      return renderSessionReminder(
+        data as MailTemplatePayloadMap['session-reminder'],
       );
     default: {
       const exhaustive: never = name;

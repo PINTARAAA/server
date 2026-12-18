@@ -179,7 +179,7 @@ describe('PaymentsService', () => {
         [txRow],
         [txRow],
         [issuedInvoice],
-        [{ invoice: paidInvoice, parentName: 'Ibu Ani', parentEmail: 'ani@example.com' }],
+        [{ invoice: paidInvoice, parentName: 'Ibu Ani', parentEmail: 'ani@example.com', parentPhone: '081234567890' }],
       ],
     });
 
@@ -243,7 +243,7 @@ describe('PaymentsService', () => {
           [txRow],
           [txRow],
           [issuedInvoice],
-          [{ invoice: paidInvoice, parentName: 'Ibu Ani', parentEmail: 'ani@example.com' }],
+          [{ invoice: paidInvoice, parentName: 'Ibu Ani', parentEmail: 'ani@example.com', parentPhone: '081234567890' }],
         ],
       });
 

@@ -69,7 +69,7 @@ Index: `payout_runs_period_idx(period)`, `payout_runs_generated_by_idx(generated
 | `id` | uuid | PK, default random |
 | `billing_run_id` | uuid | Not null, FK `billing_runs.id`, restrict |
 | `parent_id` | uuid | Not null, FK `users.id`, restrict |
-| `invoice_number` | varchar(32) | Not null, unique; format `INV/YYYYMM/NNNN` |
+| `invoice_number` | varchar(32) | Not null, unique; format `INV/YYYYMM/NNNN-XXXXXX` |
 | `period` | varchar(7) | Not null; `YYYY-MM` |
 | `period_start` | date | Not null |
 | `period_end` | date | Not null |
@@ -165,7 +165,7 @@ Index: `tutor_payout_items_payout_id_idx`, `tutor_payout_items_session_date_idx`
 - Jika tidak ada sesi invoiceable → `400`.
 - `dueDate` opsional. Default = hari terakhir bulan saat penerbitan (UTC). Jika `dueDate` diisi dan sebelum tanggal terbit → `400`.
 - Urutan: insert `billing_runs` → kelompokkan sesi per `parent_id` → insert invoice + `invoice_items` per Wali Murid.
-- Nomor invoice melanjutkan urutan per periode: `INV/YYYYMM/{urutan 4 digit}`, dihitung dari jumlah invoice periode tersebut di dalam lock transaksi +1 per invoice baru.
+- Nomor invoice melanjutkan urutan per periode: `INV/YYYYMM/{urutan 4 digit}-{kode acak 6 karakter}`, urutan dihitung dari jumlah invoice periode tersebut di dalam lock transaksi +1 per invoice baru; kode acak alfanumerik uppercase (tanpa `I`, `O`, `0`, `1`) membuat nomor tetap unik lintas reset database dan mencegah bentrok `order_id` Midtrans.
 - Total invoice = jumlah `amount` item.
 - Snapshot harga/fee/durasi diambil dari `lesson_sessions`; snapshot mapel dari `lesson_session_subjects` diurutkan berdasarkan nama mapel.
 
