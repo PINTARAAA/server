@@ -37,11 +37,26 @@ export class LessonSessionDto {
   @ApiProperty({ example: '15:00' })
   startTime!: string;
 
+  @ApiProperty({ example: '16:30', nullable: true })
+  endTime!: string | null;
+
   @ApiProperty({
-    enum: ['SCHEDULED', 'COMPLETED', 'ABSENT', 'CANCELLED'],
-    example: 'SCHEDULED',
+    enum: [
+      'SCHEDULED',
+      'PENDING_VERIFICATION',
+      'COMPLETED',
+      'ABSENT',
+      'CANCELLED',
+    ],
+    example: 'PENDING_VERIFICATION',
   })
   status!: LessonSessionStatus;
+
+  @ApiProperty({ example: 'Membahas persamaan kuadrat.', nullable: true })
+  material!: string | null;
+
+  @ApiProperty({ example: true })
+  hasPhoto!: boolean;
 
   @ApiProperty({ type: [LessonSessionSubjectDto] })
   subjects!: LessonSessionSubjectDto[];
@@ -55,6 +70,26 @@ export class LessonSessionDto {
     nullable: true,
   })
   recordedAt!: string | null;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  tutorVerifiedBy!: string | null;
+
+  @ApiProperty({
+    example: '2026-01-10T15:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  tutorVerifiedAt!: string | null;
+
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
+  parentVerifiedBy!: string | null;
+
+  @ApiProperty({
+    example: '2026-01-10T15:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  parentVerifiedAt!: string | null;
 
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
   tariffId!: string | null;

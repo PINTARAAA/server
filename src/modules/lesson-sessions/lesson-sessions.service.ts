@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import {
   BadRequestException,
   ConflictException,
@@ -6,7 +8,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, gte, inArray, lte, ne, notInArray, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
 import { isPgErrorCode } from '../../common/database/pg-error.js';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
@@ -16,32 +18,40 @@ import {
   educationLevels,
   educationLevelTariffs,
   grades,
+  lessonScheduleSlotSubjects,
+  lessonScheduleSlots,
+  lessonSchedules,
   lessonSessionSubjects,
   lessonSessions,
-  registrationScheduleSlotSubjects,
-  registrationScheduleSlots,
   studentAssignments,
   studentRegistrations,
   students,
   subjects,
   users,
 } from '../../infrastructure/database/schema/index.js';
-import type { CreateSessionDto } from './dto/create-session.dto.js';
+import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
 import type { ListSessionsQueryDto } from './dto/list-sessions-query.dto.js';
+import type { SubmitAttendanceDto } from './dto/submit-attendance.dto.js';
 import type { UpdateSessionAttendanceDto } from './dto/update-session-attendance.dto.js';
-import type { UpdateSessionScheduleDto } from './dto/update-session-schedule.dto.js';
 import type {
   LessonSessionDto,
   LessonSessionSubjectDto,
 } from './dto/session-response.dto.js';
 import {
-  DEFAULT_SESSION_DURATION_MINUTES,
-  normalizeTime,
-  timesOverlap,
-  todayDateOnly,
-} from './session-schedule.util.js';
+  ALLOWED_SESSION_PHOTO_MIME_TYPES,
+  MAX_SESSION_PHOTO_BYTES,
+  extensionForPhotoMimeType,
+} from './session-photo.util.js';
+import { normalizeTime, todayDateOnly } from './session-schedule.util.js';
 
 type DbReader = Pick<DrizzleDB, 'select'>;
+
+export interface UploadedPhotoFile {
+  buffer: Buffer;
+  mimetype: string;
+  size: number;
+  originalname?: string;
+}
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -63,6 +73,11 @@ function toNullableNumber(value: string | number | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function dayOfWeekFromDateOnly(value: string): number {
+  const day = new Date(`${value}T00:00:00Z`).getUTCDay();
+  return day === 0 ? 7 : day;
+}
+
 type SessionContext = {
   session: typeof lessonSessions.$inferSelect;
   assignment: typeof studentAssignments.$inferSelect;
@@ -76,80 +91,157 @@ type SessionContext = {
 
 @Injectable()
 export class LessonSessionsService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    @Inject(STORAGE) private readonly storage: StorageService,
+  ) {}
 
-  async createSession(
+  async submitAttendance(
     user: AuthUser,
-    assignmentId: string,
-    dto: CreateSessionDto,
+    scheduleSlotId: string,
+    dto: SubmitAttendanceDto,
+    file?: UploadedPhotoFile,
   ): Promise<LessonSessionDto> {
-    const [assignment] = await this.db
+    const isPresent = dto.status === 'PRESENT';
+    const material = isPresent ? dto.material?.trim() : null;
+
+    if (isPresent) {
+      if (!material) {
+        throw new BadRequestException('Materi wajib diisi untuk sesi terlaksana');
+      }
+      if (!file) {
+        throw new BadRequestException('Foto dokumentasi wajib diunggah');
+      }
+      if (!ALLOWED_SESSION_PHOTO_MIME_TYPES.includes(file.mimetype as (typeof ALLOWED_SESSION_PHOTO_MIME_TYPES)[number])) {
+        throw new BadRequestException('Format foto harus JPEG, PNG, atau WebP');
+      }
+      if (file.size <= 0 || file.buffer.length === 0) {
+        throw new BadRequestException('Foto dokumentasi tidak valid');
+      }
+      if (file.size > MAX_SESSION_PHOTO_BYTES || file.buffer.length > MAX_SESSION_PHOTO_BYTES) {
+        throw new BadRequestException('Ukuran foto maksimal 5 MB');
+      }
+    }
+
+    const [slot] = await this.db
       .select({
-        id: studentAssignments.id,
+        slotId: lessonScheduleSlots.id,
+        assignmentId: studentAssignments.id,
         tutorId: studentAssignments.tutorId,
-        registrationId: studentAssignments.registrationId,
+        dayOfWeek: lessonScheduleSlots.dayOfWeek,
+        startTime: lessonScheduleSlots.startTime,
+        endTime: lessonScheduleSlots.endTime,
+        slotActive: lessonScheduleSlots.isActive,
+        scheduleActive: lessonSchedules.isActive,
       })
-      .from(studentAssignments)
-      .where(eq(studentAssignments.id, assignmentId))
+      .from(lessonScheduleSlots)
+      .innerJoin(lessonSchedules, eq(lessonScheduleSlots.scheduleId, lessonSchedules.id))
+      .innerJoin(studentAssignments, eq(lessonSchedules.assignmentId, studentAssignments.id))
+      .where(eq(lessonScheduleSlots.id, scheduleSlotId))
       .limit(1);
 
-    if (!assignment) {
-      throw new NotFoundException('Penugasan tidak ditemukan');
+    if (!slot) {
+      throw new NotFoundException('Slot jadwal tidak ditemukan');
     }
-    if (user.role === 'TUTOR' && assignment.tutorId !== user.id) {
-      throw new ForbiddenException('Penugasan bukan milik Anda');
+    if (user.role === 'TUTOR' && slot.tutorId !== user.id) {
+      throw new ForbiddenException('Slot jadwal bukan milik Anda');
+    }
+    if (!slot.slotActive || !slot.scheduleActive) {
+      throw new ConflictException('Slot jadwal sudah tidak aktif');
     }
 
-    const sessionId = await this.db.transaction(async (tx) => {
-      await this.validateSubjectsForRegistration(
-        tx,
-        assignment.registrationId,
-        dto.subjectIds,
-      );
-      await this.ensureNoConflict(
-        tx,
-        assignment.registrationId,
-        dto.sessionDate,
-        dto.startTime,
-      );
+    if (dto.status !== 'CANCELLED' && dto.sessionDate > todayDateOnly()) {
+      throw new ConflictException('Sesi belum dapat dicatat sebelum tanggal sesi berlangsung');
+    }
+    if (dayOfWeekFromDateOnly(dto.sessionDate) !== Number(slot.dayOfWeek)) {
+      throw new BadRequestException('Tanggal sesi tidak sesuai dengan hari pada slot jadwal');
+    }
 
-      const now = new Date();
-      try {
-        const [created] = await tx
-          .insert(lessonSessions)
-          .values({
-            assignmentId,
-            sessionDate: dto.sessionDate,
-            startTime: dto.startTime,
-            status: 'SCHEDULED',
-            createdAt: now,
-            updatedAt: now,
-          })
-          .returning({ id: lessonSessions.id });
+    const [existing] = await this.db
+      .select({ id: lessonSessions.id })
+      .from(lessonSessions)
+      .where(
+        and(
+          eq(lessonSessions.scheduleSlotId, scheduleSlotId),
+          eq(lessonSessions.sessionDate, dto.sessionDate),
+        ),
+      )
+      .limit(1);
+    if (existing) {
+      throw new ConflictException('Sesi untuk slot jadwal dan tanggal tersebut sudah dicatat');
+    }
 
-        if (!created) {
-          throw new BadRequestException('Gagal membuat sesi les');
-        }
+    const subjectRows = await this.db
+      .select({ subjectId: lessonScheduleSlotSubjects.subjectId })
+      .from(lessonScheduleSlotSubjects)
+      .where(eq(lessonScheduleSlotSubjects.scheduleSlotId, scheduleSlotId));
+    if (subjectRows.length === 0) {
+      throw new ConflictException('Slot jadwal belum memiliki mata pelajaran');
+    }
+
+    const sessionId = randomUUID();
+    const now = new Date();
+    const status: 'PENDING_VERIFICATION' | 'ABSENT' | 'CANCELLED' =
+      dto.status === 'PRESENT' ? 'PENDING_VERIFICATION' : dto.status;
+
+    let photoKey: string | null = null;
+    let photoMimeType: string | null = null;
+    let photoSizeBytes: number | null = null;
+    let uploaded = false;
+
+    if (isPresent && file && material) {
+      const extension = extensionForPhotoMimeType(file.mimetype);
+      if (!extension) {
+        throw new BadRequestException('Format foto harus JPEG, PNG, atau WebP');
+      }
+      photoKey = `lesson-sessions/${sessionId}/${randomUUID()}.${extension}`;
+      photoMimeType = file.mimetype;
+      photoSizeBytes = file.buffer.length;
+      await this.storage.put(photoKey, file.buffer, file.mimetype);
+      uploaded = true;
+    }
+
+    try {
+      await this.db.transaction(async (tx) => {
+        await tx.insert(lessonSessions).values({
+          id: sessionId,
+          assignmentId: slot.assignmentId,
+          scheduleSlotId,
+          sessionDate: dto.sessionDate,
+          startTime: normalizeTime(slot.startTime),
+          endTime: slot.endTime ? normalizeTime(slot.endTime) : null,
+          status,
+          material,
+          photoKey,
+          photoMimeType,
+          photoSizeBytes,
+          recordedBy: user.id,
+          recordedAt: now,
+          tutorVerifiedBy: isPresent && user.role === 'TUTOR' ? user.id : null,
+          tutorVerifiedAt: isPresent && user.role === 'TUTOR' ? now : null,
+          createdAt: now,
+          updatedAt: now,
+        });
 
         await tx.insert(lessonSessionSubjects).values(
-          dto.subjectIds.map((subjectId) => ({
-            lessonSessionId: created.id,
-            subjectId,
+          subjectRows.map((row) => ({
+            lessonSessionId: sessionId,
+            subjectId: row.subjectId,
           })),
         );
-        return created.id;
-      } catch (error) {
-        if (isPgErrorCode(error, '23505')) {
-          throw new ConflictException(
-            'Jadwal sesi bentrok dengan sesi lain siswa pada tanggal dan jam yang sama',
-          );
-        }
-        if (isPgErrorCode(error, '23514')) {
-          throw new BadRequestException('Data sesi les tidak valid');
-        }
-        throw error;
+      });
+    } catch (error) {
+      if (uploaded && photoKey) {
+        await this.storage.delete(photoKey).catch(() => undefined);
       }
-    });
+      if (isPgErrorCode(error, '23505')) {
+        throw new ConflictException('Sesi untuk slot jadwal dan tanggal tersebut sudah dicatat');
+      }
+      if (isPgErrorCode(error, '23514')) {
+        throw new BadRequestException('Data sesi les tidak valid');
+      }
+      throw error;
+    }
 
     return this.loadDetail(sessionId);
   }
@@ -170,6 +262,9 @@ export class LessonSessionsService {
     }
     if (query.assignmentId) {
       conditions.push(eq(lessonSessions.assignmentId, query.assignmentId));
+    }
+    if (query.scheduleSlotId) {
+      conditions.push(eq(lessonSessions.scheduleSlotId, query.scheduleSlotId));
     }
     if (query.status) {
       conditions.push(eq(lessonSessions.status, query.status));
@@ -264,85 +359,95 @@ export class LessonSessionsService {
     );
   }
 
-  async updateSchedule(
-    user: AuthUser,
-    id: string,
-    dto: UpdateSessionScheduleDto,
-  ): Promise<LessonSessionDto> {
-    if (
-      dto.sessionDate === undefined &&
-      dto.startTime === undefined &&
-      dto.subjectIds === undefined
-    ) {
-      throw new BadRequestException('Minimal satu field harus diisi');
-    }
-
+  async verifySession(user: AuthUser, id: string): Promise<LessonSessionDto> {
     await this.db.transaction(async (tx) => {
       const context = await this.getSessionContext(tx, id);
-      this.ensureMutateAccess(user, context);
 
-      if (context.session.status !== 'SCHEDULED') {
-        throw new ConflictException(
-          'Hanya sesi berstatus SCHEDULED yang dapat dijadwalkan ulang',
-        );
+      if (user.role === 'TUTOR') {
+        if (context.assignment.tutorId !== user.id) {
+          throw new ForbiddenException('Sesi les bukan milik Anda');
+        }
+      } else if (user.role === 'PARENT') {
+        if (context.student.parentId !== user.id) {
+          throw new ForbiddenException('Sesi les bukan milik anak Anda');
+        }
+      } else {
+        throw new ForbiddenException('Role tidak dapat memverifikasi sesi');
       }
 
-      const finalDate =
-        dto.sessionDate ??
-        formatDateOnly(context.session.sessionDate as unknown as string | Date);
-      const finalTime = dto.startTime ?? formatTime(context.session.startTime);
-
-      if (dto.subjectIds !== undefined) {
-        await this.validateSubjectsForRegistration(
-          tx,
-          context.assignment.registrationId,
-          dto.subjectIds,
-        );
+      const now = new Date();
+      if (user.role === 'TUTOR' && context.session.tutorVerifiedAt) {
+        return;
+      }
+      if (user.role === 'PARENT' && context.session.parentVerifiedAt) {
+        return;
       }
 
-      await this.ensureNoConflict(
-        tx,
-        context.assignment.registrationId,
-        finalDate,
-        finalTime,
-        id,
-      );
+      if (context.session.status !== 'PENDING_VERIFICATION') {
+        throw new ConflictException('Sesi tidak menunggu verifikasi');
+      }
 
-      try {
+      const tutorVerifiedAt =
+        user.role === 'TUTOR' ? now : context.session.tutorVerifiedAt;
+      const parentVerifiedAt =
+        user.role === 'PARENT' ? now : context.session.parentVerifiedAt;
+      const bothVerified = Boolean(tutorVerifiedAt && parentVerifiedAt);
+
+      if (user.role === 'TUTOR') {
         await tx
           .update(lessonSessions)
           .set({
-            sessionDate: finalDate,
-            startTime: finalTime,
-            updatedAt: new Date(),
+            tutorVerifiedBy: user.id,
+            tutorVerifiedAt: now,
+            updatedAt: now,
           })
           .where(eq(lessonSessions.id, id));
+      } else {
+        await tx
+          .update(lessonSessions)
+          .set({
+            parentVerifiedBy: user.id,
+            parentVerifiedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(lessonSessions.id, id));
+      }
 
-        if (dto.subjectIds !== undefined) {
-          await tx
-            .delete(lessonSessionSubjects)
-            .where(eq(lessonSessionSubjects.lessonSessionId, id));
-          await tx.insert(lessonSessionSubjects).values(
-            dto.subjectIds.map((subjectId) => ({
-              lessonSessionId: id,
-              subjectId,
-            })),
-          );
-        }
-      } catch (error) {
-        if (isPgErrorCode(error, '23505')) {
-          throw new ConflictException(
-            'Jadwal sesi bentrok dengan sesi lain siswa pada tanggal dan jam yang sama',
-          );
-        }
-        if (isPgErrorCode(error, '23514')) {
-          throw new BadRequestException('Data sesi les tidak valid');
-        }
-        throw error;
+      if (bothVerified) {
+        const sessionDate = formatDateOnly(
+          context.session.sessionDate as unknown as string | Date,
+        );
+        const tariff = await this.findTariff(tx, context.level.id, sessionDate);
+        await tx
+          .update(lessonSessions)
+          .set({
+            status: 'COMPLETED',
+            tariffId: tariff.id,
+            pricePerSession: tariff.pricePerSession,
+            tutorFee: tariff.tutorFee,
+            sessionDurationMinutes: tariff.sessionDurationMinutes,
+            updatedAt: now,
+          })
+          .where(eq(lessonSessions.id, id));
       }
     });
 
     return this.loadDetail(id);
+  }
+
+  async getPhoto(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ stream: Readable; mimeType: string }> {
+    const context = await this.getSessionContext(this.db, id);
+    this.ensureViewAccess(user, context);
+
+    if (!context.session.photoKey || !context.session.photoMimeType) {
+      throw new NotFoundException('Foto sesi tidak ditemukan');
+    }
+
+    const stream = await this.storage.get(context.session.photoKey);
+    return { stream, mimeType: context.session.photoMimeType };
   }
 
   async updateAttendance(
@@ -352,51 +457,32 @@ export class LessonSessionsService {
   ): Promise<LessonSessionDto> {
     await this.db.transaction(async (tx) => {
       const context = await this.getSessionContext(tx, id);
-      this.ensureMutateAccess(user, context);
-
-      if (
-        user.role === 'TUTOR' &&
-        context.session.status !== 'SCHEDULED'
-      ) {
-        throw new ConflictException(
-          'Tutor tidak dapat mengubah sesi yang sudah terminal',
-        );
+      if (user.role !== 'ADMIN') {
+        throw new ForbiddenException('Hanya Admin yang dapat mengoreksi kehadiran');
       }
 
       if (context.session.status === dto.status) {
         return;
       }
 
-      const sessionDate = formatDateOnly(
-        context.session.sessionDate as unknown as string | Date,
-      );
-      if (dto.status !== 'CANCELLED' && sessionDate > todayDateOnly()) {
-        throw new ConflictException(
-          'Sesi belum dapat dicatat sebelum tanggal sesi berlangsung',
-        );
-      }
-
       const now = new Date();
 
       if (dto.status === 'COMPLETED') {
-        const [tariff] = await tx
-          .select()
-          .from(educationLevelTariffs)
-          .where(
-            and(
-              eq(educationLevelTariffs.levelId, context.level.id),
-              lte(educationLevelTariffs.effectiveFrom, sessionDate),
-            ),
-          )
-          .orderBy(desc(educationLevelTariffs.effectiveFrom))
-          .limit(1);
-
-        if (!tariff) {
+        if (
+          !context.session.tutorVerifiedAt ||
+          !context.session.parentVerifiedAt
+        ) {
           throw new ConflictException(
-            'Tarif untuk tanggal sesi tersebut tidak ditemukan',
+            'Sesi harus diverifikasi Tutor dan Wali terlebih dahulu',
           );
         }
-
+        if (!context.session.material || !context.session.photoKey) {
+          throw new ConflictException('Sesi belum memiliki materi dan foto dokumentasi');
+        }
+        const sessionDate = formatDateOnly(
+          context.session.sessionDate as unknown as string | Date,
+        );
+        const tariff = await this.findTariff(tx, context.level.id, sessionDate);
         await tx
           .update(lessonSessions)
           .set({
@@ -410,24 +496,78 @@ export class LessonSessionsService {
             updatedAt: now,
           })
           .where(eq(lessonSessions.id, id));
-      } else {
+        return;
+      }
+
+      if (dto.status === 'PENDING_VERIFICATION') {
+        if (!context.session.material || !context.session.photoKey) {
+          throw new ConflictException('Sesi belum memiliki materi dan foto dokumentasi');
+        }
         await tx
           .update(lessonSessions)
           .set({
-            status: dto.status,
+            status: 'PENDING_VERIFICATION',
             tariffId: null,
             pricePerSession: null,
             tutorFee: null,
             sessionDurationMinutes: null,
+            tutorVerifiedBy: null,
+            tutorVerifiedAt: null,
+            parentVerifiedBy: null,
+            parentVerifiedAt: null,
             recordedBy: user.id,
             recordedAt: now,
             updatedAt: now,
           })
           .where(eq(lessonSessions.id, id));
+        return;
       }
+
+      await tx
+        .update(lessonSessions)
+        .set({
+          status: dto.status,
+          tariffId: null,
+          pricePerSession: null,
+          tutorFee: null,
+          sessionDurationMinutes: null,
+          tutorVerifiedBy: null,
+          tutorVerifiedAt: null,
+          parentVerifiedBy: null,
+          parentVerifiedAt: null,
+          recordedBy: user.id,
+          recordedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, id));
     });
 
     return this.loadDetail(id);
+  }
+
+  private async findTariff(
+    db: DbReader,
+    levelId: string,
+    sessionDate: string,
+  ): Promise<typeof educationLevelTariffs.$inferSelect> {
+    const [tariff] = await db
+      .select()
+      .from(educationLevelTariffs)
+      .where(
+        and(
+          eq(educationLevelTariffs.levelId, levelId),
+          lte(educationLevelTariffs.effectiveFrom, sessionDate),
+        ),
+      )
+      .orderBy(desc(educationLevelTariffs.effectiveFrom))
+      .limit(1);
+
+    if (!tariff) {
+      throw new ConflictException(
+        'Tarif untuk tanggal sesi tersebut tidak ditemukan',
+      );
+    }
+    return tariff;
   }
 
   private ensureViewAccess(user: AuthUser, context: SessionContext): void {
@@ -447,16 +587,6 @@ export class LessonSessionsService {
       return;
     }
     throw new ForbiddenException();
-  }
-
-  private ensureMutateAccess(user: AuthUser, context: SessionContext): void {
-    if (user.role === 'ADMIN') {
-      return;
-    }
-    if (user.role === 'TUTOR' && context.assignment.tutorId === user.id) {
-      return;
-    }
-    throw new ForbiddenException('Anda tidak memiliki akses ke sesi les ini');
   }
 
   private async getSessionContext(
@@ -494,84 +624,6 @@ export class LessonSessionsService {
       throw new NotFoundException('Sesi les tidak ditemukan');
     }
     return row;
-  }
-
-  private async validateSubjectsForRegistration(
-    db: DbReader,
-    registrationId: string,
-    subjectIds: string[],
-  ): Promise<void> {
-    if (subjectIds.length === 0) {
-      throw new BadRequestException('Minimal satu mata pelajaran harus diisi');
-    }
-
-    const rows = await db
-      .select({ subjectId: registrationScheduleSlotSubjects.subjectId })
-      .from(registrationScheduleSlotSubjects)
-      .innerJoin(
-        registrationScheduleSlots,
-        eq(registrationScheduleSlotSubjects.slotId, registrationScheduleSlots.id),
-      )
-      .where(
-        and(
-          eq(registrationScheduleSlots.registrationId, registrationId),
-          inArray(registrationScheduleSlotSubjects.subjectId, subjectIds),
-        ),
-      );
-
-    const found = new Set(rows.map((row) => row.subjectId));
-    const missing = subjectIds.filter((subjectId) => !found.has(subjectId));
-    if (missing.length > 0) {
-      throw new BadRequestException(
-        `Mata pelajaran tidak termasuk pendaftaran: ${missing.join(', ')}`,
-      );
-    }
-  }
-
-  private async ensureNoConflict(
-    db: DbReader,
-    registrationId: string,
-    sessionDate: string,
-    startTime: string,
-    excludeSessionId?: string,
-  ): Promise<void> {
-    const conditions: SQL[] = [
-      eq(studentAssignments.registrationId, registrationId),
-      eq(lessonSessions.sessionDate, sessionDate),
-      notInArray(lessonSessions.status, ['CANCELLED', 'ABSENT']),
-    ];
-    if (excludeSessionId) {
-      conditions.push(ne(lessonSessions.id, excludeSessionId));
-    }
-
-    const rows = await db
-      .select({
-        id: lessonSessions.id,
-        startTime: lessonSessions.startTime,
-        sessionDurationMinutes: lessonSessions.sessionDurationMinutes,
-      })
-      .from(lessonSessions)
-      .innerJoin(
-        studentAssignments,
-        eq(lessonSessions.assignmentId, studentAssignments.id),
-      )
-      .where(and(...conditions));
-
-    const candidateStart = normalizeTime(startTime);
-    const conflict = rows.find((row) =>
-      timesOverlap(
-        candidateStart,
-        DEFAULT_SESSION_DURATION_MINUTES,
-        row.startTime,
-        row.sessionDurationMinutes ?? DEFAULT_SESSION_DURATION_MINUTES,
-      ),
-    );
-
-    if (conflict) {
-      throw new ConflictException(
-        'Jadwal sesi bentrok dengan sesi lain siswa pada tanggal dan jam yang sama',
-      );
-    }
   }
 
   private async loadSubjectsBySession(
@@ -633,10 +685,21 @@ export class LessonSessionsService {
       tutorName: tutor.name,
       sessionDate: formatDateOnly(session.sessionDate as unknown as string | Date),
       startTime: formatTime(session.startTime),
+      endTime: session.endTime ? formatTime(session.endTime) : null,
       status: session.status,
+      material: session.material ?? null,
+      hasPhoto: Boolean(session.photoKey),
       subjects,
       recordedBy: session.recordedBy ?? null,
       recordedAt: session.recordedAt ? toIso(session.recordedAt) : null,
+      tutorVerifiedBy: session.tutorVerifiedBy ?? null,
+      tutorVerifiedAt: session.tutorVerifiedAt
+        ? toIso(session.tutorVerifiedAt)
+        : null,
+      parentVerifiedBy: session.parentVerifiedBy ?? null,
+      parentVerifiedAt: session.parentVerifiedAt
+        ? toIso(session.parentVerifiedAt)
+        : null,
       tariffId: session.tariffId ?? null,
       pricePerSession,
       tutorFee,

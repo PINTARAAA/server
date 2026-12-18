@@ -6,6 +6,7 @@ import {
   integer,
   pgTable,
   primaryKey,
+  text,
   time,
   timestamp,
   unique,
@@ -30,9 +31,22 @@ export const lessonSessions = pgTable(
     }),
     sessionDate: date('session_date').notNull(),
     startTime: time('start_time').notNull(),
+    endTime: time('end_time'),
     status: lessonSessionStatusEnum('status').notNull().default('SCHEDULED'),
+    material: text('material'),
+    photoKey: text('photo_key'),
+    photoMimeType: text('photo_mime_type'),
+    photoSizeBytes: integer('photo_size_bytes'),
     recordedBy: uuid('recorded_by').references(() => users.id, { onDelete: 'set null' }),
     recordedAt: timestamp('recorded_at', { withTimezone: true }),
+    tutorVerifiedBy: uuid('tutor_verified_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    tutorVerifiedAt: timestamp('tutor_verified_at', { withTimezone: true }),
+    parentVerifiedBy: uuid('parent_verified_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    parentVerifiedAt: timestamp('parent_verified_at', { withTimezone: true }),
     tariffId: uuid('tariff_id').references(() => educationLevelTariffs.id, {
       onDelete: 'restrict',
     }),
@@ -73,6 +87,24 @@ export const lessonSessions = pgTable(
         AND ${table.pricePerSession} IS NULL
         AND ${table.tutorFee} IS NULL
         AND ${table.sessionDurationMinutes} IS NULL
+      )`,
+    ),
+    check(
+      'lesson_sessions_attendance_content_check',
+      sql`${table.status}::text NOT IN ('PENDING_VERIFICATION', 'COMPLETED') OR (
+        ${table.material} IS NOT NULL
+        AND length(trim(${table.material})) > 0
+        AND ${table.photoKey} IS NOT NULL
+        AND ${table.photoMimeType} IS NOT NULL
+        AND ${table.photoSizeBytes} IS NOT NULL
+        AND ${table.photoSizeBytes} > 0
+      )`,
+    ),
+    check(
+      'lesson_sessions_completion_verification_check',
+      sql`${table.status}::text <> 'COMPLETED' OR (
+        ${table.tutorVerifiedAt} IS NOT NULL
+        AND ${table.parentVerifiedAt} IS NOT NULL
       )`,
     ),
   ],

@@ -146,18 +146,21 @@ Ketentuan tarif:
 
 1. Wali Murid menentukan jadwal les rutin mingguan saat pendaftaran: setiap slot berisi hari, jam mulai, mapel, dan jam selesai yang dihitung dari durasi jenjang siswa. Jumlah slot menjadi frekuensi sesi per minggu.
 2. Setelah Admin memplot slot ke tutor dan tutor menerima tawaran slot tersebut, slot menjadi **jadwal rutin aktif**. Jadwal rutin bersifat berulang mingguan, tanpa tanggal mulai, tanpa tanggal selesai, dan bukan catatan sesi les.
-3. **Catatan sesi les tidak dibuat otomatis dari jadwal rutin.** Record sesi les baru dibuat ketika Tutor atau Admin mengisi absensi untuk kejadian les pada tanggal tertentu.
-4. Saat absensi dicatat, record sesi les menyimpan tanggal sesi nyata, siswa, tutor, mapel sesuai slot jadwal rutin, dan status kehadiran.
-5. Tutor mencatat status sesi pada hari yang sama; pencatatan dapat menyusul apabila diperlukan.
-6. Status sesi:
-   - **Terlaksana**: sesi les berlangsung.
+3. **Catatan sesi les tidak dibuat otomatis dari jadwal rutin.** Record sesi les baru dibuat ketika Tutor atau Admin mengisi absensi dari slot jadwal rutin untuk kejadian les pada tanggal tertentu. Tidak ada pembuatan sesi manual di luar slot jadwal rutin.
+4. Saat absensi dicatat, record sesi les menyimpan tanggal sesi nyata, jam mulai/selesai dari slot jadwal rutin, siswa, tutor, mapel sesuai slot jadwal rutin, dan hasil kehadiran.
+5. Untuk sesi yang dilaporkan berlangsung, Tutor atau Admin wajib mengisi **materi** dan **1 foto dokumentasi**. Rincian ini disimpan bersama catatan sesi.
+6. Tutor mencatat status sesi pada hari yang sama; pencatatan dapat menyusul apabila diperlukan.
+7. Status sesi:
+   - **Menunggu Verifikasi**: sesi dilaporkan berlangsung dengan materi dan foto; menunggu verifikasi Tutor dan Wali Murid.
+   - **Terlaksana**: sesi telah diverifikasi kedua belah pihak; ditagihkan dan menghasilkan honor.
    - **Tidak Hadir**: siswa tidak hadir dan sesi tidak berlangsung.
    - **Dibatalkan**: sesi dibatalkan dan tidak berlangsung.
-   - **Terjadwal**: catatan sesi telah dibuat namun hasil kehadirannya belum dicatat (opsional; bukan hasil generate jadwal rutin).
-7. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi. Pencatatan absensi yang menyusul tetap menggunakan tarif yang berlaku pada tanggal sesi tersebut.
-8. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
-9. Sesi berstatus **Tidak Hadir** atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
-10. Perhitungan tagihan dan honor pada tahap ini menghasilkan data rincian untuk keperluan operasional; proses pembayaran aktual belum termasuk dalam ruang lingkup.
+   - **Terjadwal**: status lama yang dipertahankan untuk kompatibilitas; tidak dibuat lagi.
+8. Sesi yang dilaporkan berlangsung baru menjadi **Terlaksana** setelah **Tutor dan Wali Murid sama-sama memverifikasi** melalui aplikasi. Pengisian absensi oleh Tutor sekaligus menjadi verifikasi Tutor; pengisian oleh Admin tidak otomatis menjadi verifikasi Tutor.
+9. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi maupun tanggal verifikasi. Snapshot tarif diisi saat sesi menjadi Terlaksana.
+10. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
+11. Sesi berstatus **Menunggu Verifikasi**, **Tidak Hadir**, atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
+12. Perhitungan tagihan dan honor pada tahap ini menghasilkan data rincian untuk keperluan operasional; proses pembayaran aktual belum termasuk dalam ruang lingkup.
 
 ## 10. Status dan Istilah
 
@@ -173,8 +176,9 @@ Ketentuan tarif:
 | Tawaran Tutor | Ditolak | Tutor menolak slot jadwal; Admin dapat memplot slot tersebut ke tutor lain |
 | Jadwal Rutin | Aktif | Pola slot mingguan (hari, jam, mapel) yang sudah diterima tutor; berulang tanpa tanggal selesai |
 | Jadwal Rutin | Nonaktif | Pola slot mingguan yang dihentikan |
-| Sesi Les | Terjadwal | Catatan sesi telah dibuat namun kehadiran belum dicatat (bukan hasil generate jadwal rutin) |
-| Sesi Les | Terlaksana | Sesi berlangsung; ditagihkan kepada Wali Murid dan menghasilkan honor Tutor |
+| Sesi Les | Terjadwal | Status lama untuk kompatibilitas; tidak dibuat lagi |
+| Sesi Les | Menunggu Verifikasi | Sesi dilaporkan berlangsung dengan materi dan foto; menunggu verifikasi Tutor dan Wali Murid |
+| Sesi Les | Terlaksana | Sesi telah diverifikasi Tutor dan Wali Murid; ditagihkan kepada Wali Murid dan menghasilkan honor Tutor |
 | Sesi Les | Tidak Hadir | Siswa tidak hadir; tidak ditagihkan dan tidak menghasilkan honor Tutor |
 | Sesi Les | Dibatalkan | Sesi dibatalkan; tidak ditagihkan dan tidak menghasilkan honor Tutor |
 
@@ -191,16 +195,18 @@ Ketentuan tarif:
 - Jika tutor menolak, tawaran slot selesai dan Admin perlu memplot slot tersebut kepada tutor lain; slot lain tidak terpengaruh.
 - Satu siswa dapat memiliki tutor berbeda per slot jadwal; satu tutor dapat memegang lebih dari satu slot untuk siswa yang sama melalui satu penugasan siswa ↔ tutor.
 - Jadwal rutin bersifat berulang mingguan, tidak memiliki tanggal mulai maupun tanggal selesai, dan tidak membuat catatan sesi les secara otomatis.
-- Catatan sesi les baru dibuat saat absensi diisi untuk kejadian les pada tanggal tertentu.
-- Data siswa dan Wali Murid bersifat pribadi; akses dibatasi sesuai peran.
+- Catatan sesi les baru dibuat saat absensi diisi dari slot jadwal rutin untuk kejadian les pada tanggal tertentu.
+- Sesi yang dilaporkan berlangsung wajib memiliki materi dan tepat satu foto dokumentasi; sesi baru berstatus Terlaksana setelah diverifikasi Tutor dan Wali Murid melalui aplikasi.
+- Data siswa, Wali Murid, dan foto dokumentasi sesi bersifat pribadi; akses dibatasi sesuai peran.
 - Satu mata pelajaran dapat terkait ke beberapa jenjang; Wali Murid hanya dapat memilih mata pelajaran yang tersedia untuk jenjang siswa.
 - Tarif les ditentukan oleh jenjang siswa dan tidak dibedakan per mata pelajaran.
 - Durasi sesi les mengikuti durasi tarif jenjang siswa (default 90 menit); jam selesai slot jadwal pendaftaran dihitung otomatis dari durasi tersebut.
 - Perubahan tarif berlaku untuk semua siswa pada sesi yang belum terlaksana sejak tanggal mulai berlaku; sesi yang sudah terlaksana tetap memakai tarif lama.
 - Satu sesi les sama dengan satu kali les.
 - Hanya catatan sesi les berstatus Terlaksana yang ditagihkan kepada Wali Murid dan menghasilkan honor Tutor.
-- Catatan sesi les yang Tidak Hadir atau Dibatalkan tidak ditagihkan dan tidak menghasilkan honor Tutor.
-- Penentuan tarif dan honor tutor mengikuti tanggal sesi les, termasuk untuk absensi yang dicatat menyusul.
+- Catatan sesi les yang Menunggu Verifikasi, Tidak Hadir, atau Dibatalkan tidak ditagihkan dan tidak menghasilkan honor Tutor.
+- Penentuan tarif dan honor tutor mengikuti tanggal sesi les, termasuk untuk absensi yang dicatat menyusul; snapshot tarif diisi saat sesi menjadi Terlaksana.
+- Foto dokumentasi disimpan di storage (lokal atau S3) dan diakses melalui endpoint terautentikasi.
 
 ## 12. Roadmap Fase
 

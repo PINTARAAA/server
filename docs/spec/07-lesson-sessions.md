@@ -1,30 +1,31 @@
-# 07 — Sesi Les, Absensi, Tagihan & Honor
+# 07 — Sesi Les, Absensi, Verifikasi, Tagihan & Honor
 
-**Status:** Planned
+**Status:** Implemented
 **Fase:** 5
 **Rujukan PRD:** Bagian 9
 
 ## 1. Ruang Lingkup
 
-Kontrak ini dipisahkan menjadi dua bagian:
-
-1. **Jadwal rutin (bagian yang sekarang menjadi kontrak implementasi)**
-   - Jadwal rutin mingguan berasal dari slot jadwal pendaftaran yang ditawarkan Admin dan diterima Tutor.
+1. **Jadwal rutin mingguan**
+   - Jadwal rutin berasal dari slot jadwal pendaftaran yang ditawarkan Admin dan diterima Tutor.
    - Jadwal rutin berupa pola mingguan berulang: hari, jam mulai, jam selesai, dan mapel. Tidak ada tanggal mulai, tanggal selesai, maupun tanggal occurrence.
-   - Jadwal rutin tidak membuat catatan sesi (`lesson_sessions`) secara otomatis; tidak ada rolling generation.
-2. **Catatan sesi, absensi, tagihan & honor (tahap berikutnya; belum diimplementasikan pada perubahan ini)**
-   - Record sesi les baru dibuat saat Tutor atau Admin mengisi absensi untuk kejadian les pada tanggal tertentu.
-   - Penentuan tarif dan honor berdasarkan tanggal sesi.
-   - Tagihan Wali Murid dan honor Tutor dihitung hanya dari sesi `COMPLETED`; `ABSENT`/`CANCELLED` tidak ditagihkan dan tidak menghasilkan honor.
+   - Jadwal rutin tidak membuat catatan sesi (`lesson_sessions`) secara otomatis.
+2. **Catatan sesi, absensi, verifikasi, tagihan & honor**
+   - Record sesi les baru dibuat saat Tutor atau Admin mencatat absensi dari slot jadwal rutin untuk tanggal nyata.
+   - Sesi yang dilaporkan berlangsung wajib memiliki **materi** dan **tepat 1 foto dokumentasi**.
+   - Sesi berstatus `PENDING_VERIFICATION` sampai **Tutor dan Wali Murid** sama-sama memverifikasi melalui aplikasi. Setelah keduanya memverifikasi, status menjadi `COMPLETED`.
+   - Tagihan Wali Murid dan honor Tutor dihitung hanya dari sesi `COMPLETED`; `PENDING_VERIFICATION`/`ABSENT`/`CANCELLED` tidak ditagihkan dan tidak menghasilkan honor.
    - Pembayaran aktual belum termasuk ruang lingkup.
 
 ## 2. Data Model
 
 ### Enum
 
-- `lesson_session_status`: `SCHEDULED`, `COMPLETED`, `ABSENT`, `CANCELLED`
-  - `COMPLETED`/`ABSENT`/`CANCELLED` dipakai untuk catatan sesi hasil absensi.
-  - `SCHEDULED` dipertahankan untuk kompatibilitas; tidak dibuat otomatis oleh jadwal rutin.
+- `lesson_session_status`: `SCHEDULED`, `PENDING_VERIFICATION`, `COMPLETED`, `ABSENT`, `CANCELLED`
+  - `SCHEDULED` dipertahankan untuk kompatibilitas; tidak dibuat lagi oleh alur baru.
+  - `PENDING_VERIFICATION`: absensi terlaksana sudah dicatat (materi + foto) dan menunggu verifikasi kedua pihak.
+  - `COMPLETED`: sudah diverifikasi Tutor dan Wali; snapshot tarif terisi dan sesi ditagihkan.
+  - `ABSENT`/`CANCELLED`: tidak berlangsung; tidak ditagihkan.
 
 ### Tabel `lesson_schedules`
 
@@ -77,9 +78,9 @@ Snapshot mapel untuk satu slot jadwal rutin.
 Primary key: `(schedule_slot_id, subject_id)`.
 Index: `lesson_schedule_slot_subjects_subject_id_idx(subject_id)`.
 
-### Tabel `lesson_sessions` (tahap absensi berikutnya)
+### Tabel `lesson_sessions`
 
-Catatan kejadian sesi les nyata; dibuat saat absensi diisi, bukan dari generate jadwal rutin.
+Catatan kejadian sesi les nyata; dibuat saat absensi diisi dari slot jadwal rutin.
 
 | Kolom | Tipe | Aturan |
 | --- | --- | --- |
@@ -88,9 +89,18 @@ Catatan kejadian sesi les nyata; dibuat saat absensi diisi, bukan dari generate 
 | `schedule_slot_id` | uuid | Nullable, FK `lesson_schedule_slots.id`, set null; asal slot jadwal rutin |
 | `session_date` | date | Not null; tanggal nyata sesi les |
 | `start_time` | time | Not null; snapshot dari slot jadwal rutin |
+| `end_time` | time | Nullable; snapshot dari slot jadwal rutin |
 | `status` | `lesson_session_status` | Not null |
+| `material` | text | Nullable; wajib untuk `PENDING_VERIFICATION`/`COMPLETED` |
+| `photo_key` | text | Nullable; key object storage foto dokumentasi |
+| `photo_mime_type` | text | Nullable; `image/jpeg`, `image/png`, atau `image/webp` |
+| `photo_size_bytes` | integer | Nullable; ukuran file foto |
 | `recorded_by` | uuid | Nullable, FK `users.id`, set null |
 | `recorded_at` | timestamptz | Nullable |
+| `tutor_verified_by` | uuid | Nullable, FK `users.id`, set null |
+| `tutor_verified_at` | timestamptz | Nullable |
+| `parent_verified_by` | uuid | Nullable, FK `users.id`, set null |
+| `parent_verified_at` | timestamptz | Nullable |
 | `tariff_id` | uuid | Nullable, FK `education_level_tariffs.id`, restrict |
 | `price_per_session` | integer | Nullable; snapshot tarif wali murid |
 | `tutor_fee` | integer | Nullable; snapshot honor tutor |
@@ -101,9 +111,13 @@ Catatan kejadian sesi les nyata; dibuat saat absensi diisi, bukan dari generate 
 Constraint:
 - Unique `(assignment_id, session_date, start_time)`.
 - Partial unique `(schedule_slot_id, session_date)` saat `schedule_slot_id` tidak null; mencegah lebih dari satu record sesi untuk slot rutin yang sama pada tanggal yang sama.
-- Check konsistensi status dan snapshot:
+- Check snapshot tarif:
   - Jika `status = 'COMPLETED'`: `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes` wajib `NOT NULL`, `price_per_session > 0`, `tutor_fee >= 0`, `tutor_fee <= price_per_session`, `session_duration_minutes > 0`.
   - Jika `status <> 'COMPLETED'`: keempat kolom snapshot wajib `NULL`.
+- Check konten absensi:
+  - Jika `status IN ('PENDING_VERIFICATION', 'COMPLETED')`: `material` tidak null dan tidak kosong, `photo_key`, `photo_mime_type`, `photo_size_bytes` tidak null, serta `photo_size_bytes > 0`.
+- Check verifikasi penyelesaian:
+  - Jika `status = 'COMPLETED'`: `tutor_verified_at` dan `parent_verified_at` wajib tidak null.
 
 Index:
 - `lesson_sessions_assignment_id_idx(assignment_id)`
@@ -113,7 +127,7 @@ Index:
 
 Tidak ada kolom `occurrence_date` dan tidak ada partial unique occurrence rolling; penanda slot asal cukup `schedule_slot_id` + `session_date`.
 
-### Tabel `lesson_session_subjects` (tahap absensi berikutnya)
+### Tabel `lesson_session_subjects`
 
 | Kolom | Tipe | Aturan |
 | --- | --- | --- |
@@ -123,7 +137,7 @@ Tidak ada kolom `occurrence_date` dan tidak ada partial unique occurrence rollin
 Primary key: `(lesson_session_id, subject_id)`.
 Index: `lesson_session_subjects_subject_id_idx(subject_id)`.
 
-Validasi: mapel catatan sesi disalin dari snapshot mapel `lesson_schedule_slot_subjects` slot rutin; minimal satu mapel per catatan sesi.
+Validasi: mapel catatan sesi disalin dari snapshot mapel `lesson_schedule_slot_subjects` slot rutin; slot wajib memiliki minimal satu mapel.
 
 Aturan turunan:
 
@@ -144,33 +158,63 @@ Aturan turunan:
 - Penerimaan tawaran menolak bentrok waktu aktual dengan slot jadwal rutin aktif lain milik tutor yang sama atau siswa yang sama (`409`).
 - Perubahan/penghentian jadwal rutin dan plotting ulang slot setelah aktif belum termasuk ruang lingkup tahap ini.
 
-### Pencatatan Sesi dan Absensi (tahap berikutnya)
+### Pencatatan Sesi dan Absensi
 
-- Record sesi les tidak dibuat otomatis dari jadwal rutin. Record sesi baru dibuat ketika Tutor atau Admin mencatat absensi untuk suatu kejadian les pada tanggal nyata.
-- Saat absensi dicatat untuk sebuah `lesson_schedule_slots` pada `session_date`:
-  - sistem membuat `lesson_sessions` dengan `assignment_id` milik slot, `schedule_slot_id`, `session_date`, `start_time` snapshot slot, status kehadiran yang dipilih, dan menyalin mapel slot ke `lesson_session_subjects`;
-  - tidak boleh membuat record kedua untuk `(schedule_slot_id, session_date)` yang sama (`409`);
-  - `session_date` tidak boleh di masa depan untuk status `COMPLETED`/`ABSENT` (`409`); `CANCELLED` boleh untuk tanggal mendatang bila diperlukan.
+- Record sesi les tidak dibuat otomatis dari jadwal rutin. Record sesi baru dibuat ketika Tutor atau Admin mencatat absensi untuk sebuah `lesson_schedule_slots` pada `session_date`.
+- Tidak ada endpoint pembuatan sesi manual di luar slot jadwal rutin dan tidak ada penjadwalan ulang sesi.
+- Validasi saat absensi dicatat:
+  - Slot harus ada, aktif, dan jadwal rutinnya aktif.
+  - Tutor hanya boleh mencatat absensi untuk slot miliknya sendiri; Admin boleh untuk semua slot.
+  - Tanggal sesi tidak boleh di masa depan untuk `PRESENT`/`ABSENT`; `CANCELLED` boleh untuk tanggal mendatang.
+  - Hari dari `session_date` harus sesuai `day_of_week` slot.
+  - Tidak boleh membuat record kedua untuk `(schedule_slot_id, session_date)` yang sama (`409`).
+- Permintaan absensi berupa `multipart/form-data` dengan field `sessionDate`, `status` (`PRESENT | ABSENT | CANCELLED`), `material`, dan `photo`.
+- Saat `status = PRESENT`:
+  - `material` wajib diisi (trim tidak kosong).
+  - Wajib tepat satu `photo` dengan tipe `image/jpeg`, `image/png`, atau `image/webp`, ukuran maksimal 5 MB.
+  - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari slot, menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
+  - Jika pelaku adalah Tutor, `tutor_verified_by`/`tutor_verified_at` diisi saat itu juga. Jika pelaku adalah Admin, verifikasi Tutor tetap kosong.
+  - Jika transaksi database gagal setelah upload, file foto dihapus kembali.
+- Saat `status = ABSENT` atau `CANCELLED`:
+  - Status langsung disimpan sebagai `ABSENT`/`CANCELLED`, tanpa materi, foto, maupun snapshot tarif.
+  - Tidak memerlukan verifikasi kedua pihak.
 - Status sesi dan efeknya:
 
-| Status | Tagihan Wali Murid | Honor Tutor | Snapshot harga/fee |
-| --- | --- | --- | --- |
-| `SCHEDULED` | Tidak | Tidak | Tidak ada |
-| `COMPLETED` | Ya | Ya | Diisi |
-| `ABSENT` | Tidak | Tidak | Tidak ada |
-| `CANCELLED` | Tidak | Tidak | Tidak ada |
+| Status | Tagihan Wali Murid | Honor Tutor | Snapshot harga/fee | Materi & Foto |
+| --- | --- | --- | --- | --- |
+| `SCHEDULED` (lama) | Tidak | Tidak | Tidak ada | Tidak wajib |
+| `PENDING_VERIFICATION` | Tidak | Tidak | Tidak ada | Wajib |
+| `COMPLETED` | Ya | Ya | Diisi | Wajib |
+| `ABSENT` | Tidak | Tidak | Tidak ada | Tidak wajib |
+| `CANCELLED` | Tidak | Tidak | Tidak ada | Tidak wajib |
 
-- Saat status menjadi `COMPLETED`:
+### Verifikasi Sesi
+
+- Sesi `PENDING_VERIFICATION` diverifikasi melalui aplikasi oleh dua pihak:
+  - **Tutor** pemilik assignment (`POST /sessions/:id/verify` sebagai `TUTOR`) mengisi `tutor_verified_by`/`tutor_verified_at`.
+  - **Wali Murid** pemilik siswa (`POST /sessions/:id/verify` sebagai `PARENT`) mengisi `parent_verified_by`/`parent_verified_at`.
+- Verifikasi bersifat idempoten: jika pihak tersebut sudah terverifikasi, permintaan mengembalikan data sesi tanpa mengubah apa pun.
+- Verifikasi hanya diizinkan saat status `PENDING_VERIFICATION`; status lain ditolak (`409`).
+- Saat verifikasi kedua pihak sudah lengkap:
   1. Tentukan jenjang siswa dari `assignment -> registration -> student -> grade -> level`.
-  2. Cari tarif yang berlaku pada `session_date` di `education_level_tariffs`: `effective_from <= session_date`, urut `effective_from desc`, ambil satu.
-  3. Jika tarif tidak ditemukan → `409`; sesi tidak boleh disimpan sebagai `COMPLETED`.
-  4. Simpan snapshot: `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes`; isi `recorded_by = current user`, `recorded_at = now`.
-- Saat status menjadi `ABSENT` atau `CANCELLED`: kosongkan seluruh kolom snapshot; isi `recorded_by` dan `recorded_at`.
-- Pencatatan yang menyusul tetap menentukan tarif berdasarkan `session_date`, bukan `recorded_at`.
-- Mengubah `COMPLETED` menjadi non-`COMPLETED` menghapus snapshot sehingga sesi tidak lagi dihitung.
-- Menetapkan status yang sama tidak mengubah snapshot maupun waktu pencatatan.
-- Sesi terminal hanya dapat dikoreksi Admin.
+  2. Cari tarif yang berlaku pada `session_date` (`effective_from <= session_date`, urut `effective_from desc`, ambil satu).
+  3. Jika tarif tidak ditemukan → `409`; perubahan dibatalkan dan sesi tetap `PENDING_VERIFICATION`.
+  4. Simpan snapshot `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes` dan ubah status menjadi `COMPLETED`.
+- Penentuan tarif mengikuti `session_date`, bukan `recorded_at` maupun waktu verifikasi.
 - Perubahan tarif master setelah sesi `COMPLETED` tidak mengubah snapshot sesi tersebut.
+- Admin tidak memverifikasi atas nama pihak mana pun. Admin dapat mengoreksi absensi melalui `PATCH /sessions/:id/attendance`:
+  - Status tujuan `COMPLETED` hanya boleh jika kedua verifikasi sudah terisi dan materi/foto ada; snapshot tarif dihitung ulang sesuai `session_date`.
+  - Status tujuan `PENDING_VERIFICATION` memerlukan materi/foto yang ada; snapshot tarif dikosongkan dan verifikasi kedua pihak direset.
+  - Status tujuan `ABSENT`/`CANCELLED` mengosongkan snapshot tarif dan verifikasi (materi/foto lama tetap disimpan sebagai jejak audit).
+  - `recorded_by`/`recorded_at` diperbarui ke Admin yang melakukan koreksi.
+
+### Foto Dokumentasi dan Storage
+
+- Foto disimpan di object storage melalui abstraksi `StorageService` dengan dua driver:
+  - `STORAGE_DRIVER=local`: file disimpan di `STORAGE_DIR` (default `./storage`).
+  - `STORAGE_DRIVER=s3`: file disimpan di bucket S3 atau S3-compatible (MinIO/R2) memakai `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`.
+- Database hanya menyimpan `photo_key`, `photo_mime_type`, `photo_size_bytes`; tidak menyimpan file atau base64.
+- Foto tidak disajikan sebagai URL publik. Akses hanya melalui `GET /sessions/:id/photo` dengan autentikasi dan pengecekan kepemilikan yang sama dengan detail sesi; response berupa stream dengan `Content-Type` sesuai dan `Cache-Control: private`.
 
 ### Tagihan dan Honor
 
@@ -182,14 +226,14 @@ Aturan turunan:
 
 ### Hak Akses
 
-- `ADMIN`: melihat seluruh jadwal rutin dan catatan sesi, mencatat/mengoreksi kehadiran, melihat seluruh laporan.
-- `TUTOR`: hanya jadwal rutin dan catatan sesi dari `student_assignments` miliknya; dapat mencatat kehadiran untuk slot miliknya.
-- `PARENT`: hanya dapat melihat catatan sesi dan tagihan anaknya sendiri (read-only).
+- `ADMIN`: melihat seluruh jadwal rutin dan catatan sesi, mencatat absensi untuk semua slot, mengoreksi kehadiran, melihat seluruh laporan dan foto.
+- `TUTOR`: hanya jadwal rutin dan catatan sesi dari `student_assignments` miliknya; dapat mencatat absensi untuk slot miliknya, memverifikasi sesi sebagai Tutor, melihat foto sesi miliknya.
+- `PARENT`: hanya dapat melihat catatan sesi, foto, dan tagihan anaknya sendiri (read-only), serta memverifikasi sesi sebagai Wali Murid.
 - Akses data milik pihak lain → `403`/`404` (konsisten dengan modul lain).
 
 ## 4. Endpoint
 
-### Kontrak tahap sekarang: jadwal rutin
+### Jadwal rutin
 
 #### `GET /assignments/:assignmentId/schedule`
 
@@ -207,15 +251,15 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 - Query: `page`, `limit`, `search`, `dayOfWeek`, `studentId`, `tutorId`.
 - Response `200`: envelope paginasi berisi item slot (`id`, `scheduleId`, `assignmentId`, `registrationId`, `registrationSlotId`, `dayOfWeek`, `startTime`, `endTime`, `subjects`, `student`, `tutor`, `isActive`).
 
-### Tahap berikutnya: catatan sesi, absensi, dan laporan (belum diimplementasikan)
+### Catatan sesi, absensi, verifikasi, dan laporan
 
 #### `POST /schedule-slots/:scheduleSlotId/attendance`
 
 - Akses: `ADMIN`, `TUTOR` pemilik assignment slot.
-- Body: `{ "sessionDate": "YYYY-MM-DD", "status": "COMPLETED | ABSENT | CANCELLED" }`.
-- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel dan snapshot tarif (jika `COMPLETED`) sesuai aturan bagian 3; mengisi `recorded_by`/`recorded_at`.
+- Body: `multipart/form-data` dengan `sessionDate` (`YYYY-MM-DD`), `status` (`PRESENT | ABSENT | CANCELLED`), `material` (wajib untuk `PRESENT`), `photo` (wajib 1 file untuk `PRESENT`, maks 5 MB, JPEG/PNG/WebP).
+- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel dan snapshot jam; untuk `PRESENT` menyimpan materi + foto, memberi status `PENDING_VERIFICATION`, dan mengisi verifikasi Tutor bila pelaku Tutor.
 - Response `201`: `LessonSession`.
-- Error: `400`, `403`, `404`, `409` slot sudah tercatat pada tanggal itu, tarif tidak ditemukan, atau tanggal tidak valid.
+- Error: `400`, `403`, `404`, `409` (slot nonaktif, duplikat slot+tanggal, tanggal tidak valid, atau data bentrok).
 
 #### `GET /sessions`
 
@@ -228,16 +272,31 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 #### `GET /sessions/:id`
 
 - Akses: `ADMIN`, tutor pemilik assignment, `PARENT` pemilik siswa.
-- Response `200`: `LessonSession` lengkap dengan `institutionFee` (null untuk non-`COMPLETED`).
+- Response `200`: `LessonSession` lengkap dengan `institutionFee` (null untuk non-`COMPLETED`), materi, status foto (`hasPhoto`), dan status verifikasi kedua pihak.
 - Error: `400`, `403`/`404`.
+
+#### `GET /sessions/:id/photo`
+
+- Akses: sama dengan `GET /sessions/:id`.
+- Perilaku: mengalirkan file foto dokumentasi dari storage (lokal atau S3).
+- Response `200`: stream biner dengan `Content-Type` foto dan `Cache-Control: private, max-age=300`.
+- Error: `403`, `404` (sesi atau foto tidak ditemukan).
+
+#### `POST /sessions/:id/verify`
+
+- Akses: `TUTOR` pemilik assignment, `PARENT` pemilik siswa.
+- Body: kosong.
+- Perilaku: mencatat verifikasi pihak sesuai role; jika kedua verifikasi sudah lengkap, mengubah status menjadi `COMPLETED` dan menyimpan snapshot tarif sesuai `session_date`.
+- Response `200`: `LessonSession`.
+- Error: `403`, `404`, `409` (sesi bukan `PENDING_VERIFICATION` atau tarif tidak ditemukan).
 
 #### `PATCH /sessions/:id/attendance`
 
-- Akses: `ADMIN`; `TUTOR` pemilik assignment untuk koreksi sesuai aturan transisi.
-- Body: `{ "status": "COMPLETED | ABSENT | CANCELLED" }`.
-- Perilaku: sesuai aturan transisi dan snapshot di bagian 3.
+- Akses: `ADMIN` saja.
+- Body: `{ "status": "PENDING_VERIFICATION | COMPLETED | ABSENT | CANCELLED" }`.
+- Perilaku: koreksi absensi sesuai aturan transisi Admin di bagian 3.
 - Response `200`: `LessonSession`.
-- Error: `400`; `403`; `404`; `409` tarif tidak ditemukan atau status terminal diubah oleh tutor.
+- Error: `400`, `403`, `404`, `409` (butuh verifikasi kedua pihak, materi/foto tidak ada, atau tarif tidak ditemukan).
 
 #### `GET /reports/student-billing`
 
@@ -282,7 +341,7 @@ LessonSchedule {
 }
 ```
 
-### Catatan sesi (tahap berikutnya)
+### Catatan sesi
 
 ```ts
 LessonSession {
@@ -295,10 +354,22 @@ LessonSession {
   tutorName: string;
   sessionDate: string;
   startTime: string;
-  status: 'SCHEDULED' | 'COMPLETED' | 'ABSENT' | 'CANCELLED';
+  endTime: string | null;
+  status:
+    | 'SCHEDULED'
+    | 'PENDING_VERIFICATION'
+    | 'COMPLETED'
+    | 'ABSENT'
+    | 'CANCELLED';
+  material: string | null;
+  hasPhoto: boolean;
   subjects: Array<{ id: string; name: string }>;
   recordedBy: string | null;
   recordedAt: string | null;
+  tutorVerifiedBy: string | null;
+  tutorVerifiedAt: string | null;
+  parentVerifiedBy: string | null;
+  parentVerifiedAt: string | null;
   tariffId: string | null;
   pricePerSession: number | null;
   tutorFee: number | null;
@@ -313,27 +384,26 @@ LessonSession {
 
 - Slot jadwal rutin berasal dari `registration_schedule_slots` dan `registration_schedule_slot_subjects` (modul Pendaftaran Siswa).
 - Penerimaan tawaran per slot pada modul Pencocokan & Tawaran membuat/menambah `lesson_schedules` dan `lesson_schedule_slots`; tidak membuat `lesson_sessions`.
-- Tarif master dari `education_level_tariffs`: `session_duration_minutes` jenjang dipakai menghitung `end_time` slot pendaftaran; snapshot tarif berdasarkan `session_date` dipakai saat absensi `COMPLETED`.
+- Tarif master dari `education_level_tariffs`: `session_duration_minutes` jenjang dipakai menghitung `end_time` slot pendaftaran; snapshot tarif berdasarkan `session_date` dipakai saat sesi menjadi `COMPLETED`.
 - Satu pendaftaran dapat memiliki beberapa assignment tutor; setiap assignment memiliki jadwal rutin sendiri dan dapat memiliki beberapa slot mingguan.
 - Mapel catatan sesi berasal dari snapshot mapel slot jadwal rutin, bukan dari daftar mapel terpisah di pendaftaran.
+- Foto dokumentasi memakai infrastruktur storage (`STORAGE_DRIVER=local|s3`); modul sesi bergantung pada `StorageModule`.
 
 ## 7. Test yang Disyaratkan
 
-Kontrak tahap sekarang:
-
 - Accept tawaran slot pertama membuat assignment, `lesson_schedules`, satu `lesson_schedule_slots` snapshot, dan mapel slot; tidak membuat `lesson_sessions`.
 - Accept tawaran slot kedua untuk tutor yang sama memakai assignment dan `lesson_schedules` yang sama serta menambah satu slot rutin.
-- Accept tawaran slot untuk tutor berbeda membuat assignment dan jadwal rutin terpisah.
+- Accept tawaran untuk tutor berbeda membuat assignment dan jadwal rutin terpisah.
 - Slot rutin memiliki hari, jam mulai, jam selesai, mapel snapshot; tidak ada kolom/tanggal occurrence yang dibuat.
 - Penolakan tawaran tidak mengubah assignment/jadwal rutin dan slot dapat diplot ulang.
 - `GET /assignments/:assignmentId/schedule` hanya membaca jadwal rutin; akses tutor dibatasi pada assignment miliknya.
-
-Tahap absensi berikutnya:
-
-- Record sesi baru dibuat saat absensi; tidak ada record sesi sebelum absensi diisi.
-- Sesi `COMPLETED` menyimpan snapshot tarif sesuai `session_date`; pencatatan menyusul tetap memakai tarif pada `session_date`.
-- `ABSENT`/`CANCELLED` tidak memiliki snapshot dan tidak muncul di laporan.
-- Mengubah `COMPLETED` menjadi `ABSENT` menghapus snapshot dan mengeluarkan sesi dari laporan.
+- Absensi dari slot membuat sesi `PENDING_VERIFICATION` dengan snapshot mapel, materi, foto, dan verifikasi Tutor bila pelaku Tutor; submit oleh Admin tidak otomatis memverifikasi Tutor.
+- Absensi `PRESENT` tanpa materi, tanpa foto, tipe foto tidak diizinkan, atau ukuran berlebih ditolak (`400`).
+- Absensi slot nonaktif, duplikat slot+tanggal, tanggal masa depan (`PRESENT`/`ABSENT`), atau tanggal yang tidak sesuai hari slot ditolak (`400`/`409`).
+- Absensi `ABSENT`/`CANCELLED` disimpan tanpa materi/foto/snapshot dan tidak memerlukan verifikasi.
+- Verifikasi Tutor dan Wali (dalam urutan apa pun) mengubah sesi menjadi `COMPLETED` dengan snapshot tarif sesuai `session_date`; jika tarif tidak ditemukan → `409`.
+- Verifikasi hanya untuk pemilik sesi; bukan pemilik → `403`; sesi non-pending → `409`.
+- Mengubah `COMPLETED` menjadi `ABSENT`/`CANCELLED` (koreksi Admin) menghapus snapshot dan verifikasi serta mengeluarkan sesi dari laporan.
+- Admin tidak dapat menetapkan `COMPLETED` sebelum kedua pihak memverifikasi.
+- Foto hanya dapat diakses pemilik sesi/Admin melalui endpoint terautentikasi; driver local dan S3 sama-sama menyimpan `photo_key` dan menyajikan stream.
 - Laporan hanya menghitung sesi `COMPLETED` dan rentang tanggal inklusif; akses tutor/wali dibatasi data miliknya.
-- Sesi tanpa tarif berlaku gagal disimpan sebagai `COMPLETED` (`409`).
-- Catatan sesi pada slot dan tanggal yang sama ditolak (`409`).

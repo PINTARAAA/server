@@ -81,3 +81,65 @@ export class ScheduleListResponseDto {
   @ApiProperty({ example: 1 })
   totalPages!: number;
 }
+
+export class ScheduleSessionStatsDto {
+  @ApiProperty({ example: 12 })
+  totalSessions!: number;
+
+  @ApiProperty({ example: 0 })
+  scheduled!: number;
+
+  @ApiProperty({ example: 2 })
+  pendingVerification!: number;
+
+  @ApiProperty({ example: 8 })
+  completed!: number;
+
+  @ApiProperty({ example: 1 })
+  absent!: number;
+
+  @ApiProperty({ example: 1 })
+  cancelled!: number;
+}
+
+export class ScheduleLocationDto {
+  @ApiProperty({ example: 'Jl. Merdeka No. 1, Surabaya' })
+  address!: string;
+
+  @ApiProperty({ example: -7.257472, type: Number })
+  latitude!: number;
+
+  @ApiProperty({ example: 112.75209, type: Number })
+  longitude!: number;
+}
+
+export class ScheduleParentDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: 'Ibu Budi' })
+  name!: string;
+
+  @ApiProperty({ example: 'ibu.budi@example.com', nullable: true })
+  email!: string | null;
+
+  @ApiProperty({ example: '081234567890', nullable: true })
+  phone!: string | null;
+}
+
+export class ScheduleDetailDto extends ScheduleSlotItemDto {
+  @ApiProperty({ type: ScheduleParentDto })
+  parent!: ScheduleParentDto;
+
+  @ApiProperty({ type: ScheduleLocationDto })
+  location!: ScheduleLocationDto;
+
+  @ApiProperty({ type: ScheduleSessionStatsDto })
+  stats!: ScheduleSessionStatsDto;
+
+  @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
+  createdAt!: string;
+
+  @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
+  updatedAt!: string;
+}

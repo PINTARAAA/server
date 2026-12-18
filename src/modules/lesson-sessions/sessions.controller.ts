@@ -1,5 +1,18 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
@@ -7,7 +20,6 @@ import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import { LessonSessionsService } from './lesson-sessions.service.js';
 import { ListSessionsQueryDto } from './dto/list-sessions-query.dto.js';
 import { UpdateSessionAttendanceDto } from './dto/update-session-attendance.dto.js';
-import { UpdateSessionScheduleDto } from './dto/update-session-schedule.dto.js';
 import {
   LessonSessionDto,
   LessonSessionListResponseDto,
@@ -50,31 +62,49 @@ export class SessionsController {
     return this.lessonSessionsService.findOne(user, id);
   }
 
-  @ApiOperation({ summary: 'Reschedule a scheduled lesson session' })
+  @ApiOperation({ summary: 'Get lesson session documentation photo' })
   @ApiParam({ name: 'id', format: 'uuid' })
-  @ApiResponse({ status: 200, type: LessonSessionDto })
-  @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Invalid request data' })
-  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another tutor' })
-  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
-  @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Session is not scheduled or schedule conflict' })
-  @Roles('ADMIN', 'TUTOR')
-  @Patch(':id/schedule')
-  updateSchedule(
+  @ApiResponse({ status: 200, description: 'Photo stream' })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another user' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session or photo not found' })
+  @Roles('ADMIN', 'TUTOR', 'PARENT')
+  @Get(':id/photo')
+  async getPhoto(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateSessionScheduleDto,
-  ): Promise<LessonSessionDto> {
-    return this.lessonSessionsService.updateSchedule(user, id, dto);
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { stream, mimeType } = await this.lessonSessionsService.getPhoto(user, id);
+    res.set({
+      'Content-Type': mimeType,
+      'Cache-Control': 'private, max-age=300',
+    });
+    return new StreamableFile(stream);
   }
 
-  @ApiOperation({ summary: 'Update lesson session attendance' })
+  @ApiOperation({ summary: 'Verify a pending lesson session as tutor or parent' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: LessonSessionDto })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another user' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
+  @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Session is not awaiting verification or tariff not found' })
+  @Roles('TUTOR', 'PARENT')
+  @Post(':id/verify')
+  @HttpCode(200)
+  verify(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<LessonSessionDto> {
+    return this.lessonSessionsService.verifySession(user, id);
+  }
+
+  @ApiOperation({ summary: 'Correct lesson session attendance (Admin)' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: LessonSessionDto })
   @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Invalid request data' })
-  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another tutor' })
   @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
-  @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Tariff not found or terminal session cannot be changed by tutor' })
-  @Roles('ADMIN', 'TUTOR')
+  @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Tariff not found or verification incomplete' })
+  @Roles('ADMIN')
   @Patch(':id/attendance')
   updateAttendance(
     @CurrentUser() user: AuthUser,

@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, eq, exists, ilike, inArray, or, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
 import {
@@ -19,6 +20,7 @@ import {
   lessonScheduleSlotSubjects,
   lessonScheduleSlots,
   lessonSchedules,
+  lessonSessions,
   studentAssignments,
   studentRegistrations,
   students,
@@ -30,8 +32,14 @@ import type {
   LessonScheduleSlotDto,
 } from './dto/lesson-schedule.dto.js';
 import type { ListSchedulesQueryDto } from './dto/list-schedules-query.dto.js';
-import type { ScheduleSlotItemDto } from './dto/schedule-response.dto.js';
+import type {
+  ScheduleDetailDto,
+  ScheduleSlotItemDto,
+  ScheduleSessionStatsDto,
+} from './dto/schedule-response.dto.js';
 import { normalizeTime } from './session-schedule.util.js';
+
+const parentUsers = alias(users, 'parent_users');
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -122,6 +130,151 @@ export class LessonSchedulesService {
       slots,
       createdAt: toIso(schedule.createdAt),
       updatedAt: toIso(schedule.updatedAt),
+    };
+  }
+
+
+  async findOne(user: AuthUser, slotId: string): Promise<ScheduleDetailDto> {
+    const [row] = await this.db
+      .select({
+        id: lessonScheduleSlots.id,
+        scheduleId: lessonSchedules.id,
+        assignmentId: studentAssignments.id,
+        registrationId: studentRegistrations.id,
+        registrationSlotId: lessonScheduleSlots.registrationSlotId,
+        dayOfWeek: lessonScheduleSlots.dayOfWeek,
+        startTime: lessonScheduleSlots.startTime,
+        endTime: lessonScheduleSlots.endTime,
+        studentId: students.id,
+        studentName: students.name,
+        studentAddress: students.address,
+        studentLatitude: students.latitude,
+        studentLongitude: students.longitude,
+        studentParentId: students.parentId,
+        parentName: parentUsers.name,
+        parentEmail: parentUsers.email,
+        parentPhone: parentUsers.phone,
+        gradeName: grades.name,
+        levelName: educationLevels.name,
+        tutorId: users.id,
+        tutorName: users.name,
+        isActive: lessonScheduleSlots.isActive,
+        createdAt: lessonScheduleSlots.createdAt,
+        updatedAt: lessonScheduleSlots.updatedAt,
+      })
+      .from(lessonScheduleSlots)
+      .innerJoin(
+        lessonSchedules,
+        eq(lessonScheduleSlots.scheduleId, lessonSchedules.id),
+      )
+      .innerJoin(
+        studentAssignments,
+        eq(lessonSchedules.assignmentId, studentAssignments.id),
+      )
+      .innerJoin(
+        studentRegistrations,
+        eq(studentAssignments.registrationId, studentRegistrations.id),
+      )
+      .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+      .innerJoin(grades, eq(students.gradeId, grades.id))
+      .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
+      .innerJoin(users, eq(studentAssignments.tutorId, users.id))
+      .innerJoin(parentUsers, eq(students.parentId, parentUsers.id))
+      .where(eq(lessonScheduleSlots.id, slotId))
+      .limit(1);
+
+    if (!row) {
+      throw new NotFoundException('Jadwal les tidak ditemukan');
+    }
+    if (user.role === 'TUTOR' && row.tutorId !== user.id) {
+      throw new ForbiddenException('Jadwal les bukan milik Anda');
+    }
+    if (user.role === 'PARENT' && row.studentParentId !== user.id) {
+      throw new ForbiddenException('Jadwal les bukan milik anak Anda');
+    }
+
+    const subjectRows = await this.db
+      .select({
+        scheduleSlotId: lessonScheduleSlotSubjects.scheduleSlotId,
+        id: subjects.id,
+        name: subjects.name,
+      })
+      .from(lessonScheduleSlotSubjects)
+      .innerJoin(
+        subjects,
+        eq(lessonScheduleSlotSubjects.subjectId, subjects.id),
+      )
+      .where(eq(lessonScheduleSlotSubjects.scheduleSlotId, row.id))
+      .orderBy(asc(subjects.name));
+
+    const statusRows = await this.db
+      .select({
+        status: lessonSessions.status,
+        total: count(),
+      })
+      .from(lessonSessions)
+      .where(eq(lessonSessions.scheduleSlotId, row.id))
+      .groupBy(lessonSessions.status);
+
+    const stats: ScheduleSessionStatsDto = {
+      totalSessions: 0,
+      scheduled: 0,
+      pendingVerification: 0,
+      completed: 0,
+      absent: 0,
+      cancelled: 0,
+    };
+    for (const statusRow of statusRows) {
+      const total = Number(statusRow.total ?? 0);
+      stats.totalSessions += total;
+      if (statusRow.status === 'SCHEDULED') {
+        stats.scheduled += total;
+      } else if (statusRow.status === 'PENDING_VERIFICATION') {
+        stats.pendingVerification += total;
+      } else if (statusRow.status === 'COMPLETED') {
+        stats.completed += total;
+      } else if (statusRow.status === 'ABSENT') {
+        stats.absent += total;
+      } else if (statusRow.status === 'CANCELLED') {
+        stats.cancelled += total;
+      }
+    }
+
+    return {
+      id: row.id,
+      scheduleId: row.scheduleId,
+      assignmentId: row.assignmentId,
+      registrationId: row.registrationId,
+      registrationSlotId: row.registrationSlotId,
+      dayOfWeek: Number(row.dayOfWeek),
+      startTime: normalizeTime(row.startTime),
+      endTime: normalizeTime(row.endTime),
+      subjects: subjectRows
+        .filter((subject) => subject.scheduleSlotId === row.id)
+        .map((subject) => ({ id: subject.id, name: subject.name })),
+      student: {
+        id: row.studentId,
+        name: row.studentName,
+        address: row.studentAddress,
+        gradeName: row.gradeName,
+        levelName: row.levelName,
+      },
+      tutor: { id: row.tutorId, name: row.tutorName },
+      parent: {
+        id: row.studentParentId,
+        name: row.parentName,
+        email: row.parentEmail ?? null,
+        phone: row.parentPhone ?? null,
+      },
+      isActive: row.isActive,
+      location: {
+        address: row.studentAddress,
+        latitude: Number(row.studentLatitude),
+        longitude: Number(row.studentLongitude),
+      },
+      stats,
+      createdAt: toIso(row.createdAt),
+      updatedAt: toIso(row.updatedAt),
     };
   }
 

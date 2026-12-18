@@ -1,14 +1,17 @@
+import { Readable } from 'node:stream';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
-  lessonSessionSubjects,
   lessonSessions,
+  lessonSessionSubjects,
 } from '../../infrastructure/database/schema/index.js';
+import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { LessonSessionsService } from './lesson-sessions.service.js';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
@@ -62,15 +65,46 @@ const studentRow = {
 const gradeRow = { id: 'grade-1', levelId: 'level-1', name: 'Kelas 7' };
 const levelRow = { id: 'level-1', name: 'Sekolah Menengah Pertama' };
 
+const slotRow = {
+  slotId: 'slot-1',
+  assignmentId: 'assignment-1',
+  tutorId: 'tutor-1',
+  dayOfWeek: 6,
+  startTime: '15:00:00',
+  endTime: '16:30:00',
+  slotActive: true,
+  scheduleActive: true,
+};
+
+const tariffRow = {
+  id: 'tariff-1',
+  levelId: 'level-1',
+  pricePerSession: 35000,
+  tutorFee: 25000,
+  sessionDurationMinutes: 90,
+  effectiveFrom: '2026-01-01',
+  createdAt: now,
+};
+
 function sessionRow(overrides?: Record<string, unknown>) {
   return {
     id: 'session-1',
     assignmentId: 'assignment-1',
+    scheduleSlotId: 'slot-1',
     sessionDate: '2026-01-10',
     startTime: '15:00:00',
-    status: 'SCHEDULED',
-    recordedBy: null,
-    recordedAt: null,
+    endTime: '16:30:00',
+    status: 'PENDING_VERIFICATION',
+    material: 'Persamaan kuadrat',
+    photoKey: 'lesson-sessions/session-1/photo.jpg',
+    photoMimeType: 'image/jpeg',
+    photoSizeBytes: 3,
+    recordedBy: 'tutor-1',
+    recordedAt: now,
+    tutorVerifiedBy: 'tutor-1',
+    tutorVerifiedAt: now,
+    parentVerifiedBy: null,
+    parentVerifiedAt: null,
     tariffId: null,
     pricePerSession: null,
     tutorFee: null,
@@ -189,20 +223,11 @@ function createUpdateMock() {
   return { update, calls };
 }
 
-function createDeleteMock() {
-  const calls: Array<{ table: unknown }> = [];
-  const del = vi.fn((table: unknown) => {
-    calls.push({ table });
-    const chain: any = { where: vi.fn(() => chain) };
-    Object.defineProperty(chain, 'then', {
-      value: (
-        resolve: (value: unknown) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve([]).then(resolve, reject),
-    });
-    return chain;
-  });
-  return { delete: del, calls };
+function createStorageMock() {
+  const put = vi.fn(async () => undefined);
+  const get = vi.fn(async () => Readable.from(Buffer.from('img')));
+  const del = vi.fn(async () => undefined);
+  return { put, get, delete: del };
 }
 
 function buildService(config: {
@@ -214,192 +239,457 @@ function buildService(config: {
   const txSelect = createSelectMock(config.txSelectResults ?? []);
   const txInsert = createInsertMock(config.txInsertResults ?? []);
   const txUpdate = createUpdateMock();
-  const txDelete = createDeleteMock();
   const tx = {
     select: txSelect.select,
     insert: txInsert.insert,
     update: txUpdate.update,
-    delete: txDelete.delete,
   };
   const transaction = vi.fn(async (callback: (trx: unknown) => Promise<unknown>) =>
     callback(tx),
   );
   const db = { select: dbSelect.select, transaction };
-  const service = new LessonSessionsService(db as unknown as DrizzleDB);
+  const storage = createStorageMock();
+  const service = new LessonSessionsService(
+    db as unknown as DrizzleDB,
+    storage as unknown as StorageService,
+  );
   return {
     service,
     db,
+    storage,
     transaction,
     dbSelect,
     txSelect,
     txInsert,
     txUpdate,
-    txDelete,
   };
 }
 
+const jpegFile = {
+  buffer: Buffer.from('img'),
+  mimetype: 'image/jpeg',
+  size: 3,
+};
+
 describe('LessonSessionsService', () => {
-  it('creates a scheduled session with multiple subjects', async () => {
-    const { service, txInsert, txDelete } = buildService({
+  it('creates a pending session from a schedule slot with material, photo and subject snapshot', async () => {
+    const createdSession = sessionRow();
+    const { service, storage, txInsert } = buildService({
       selectResults: [
-        [assignmentRow],
-        contextRows(),
+        [slotRow],
+        [],
+        [{ subjectId: 'subject-1' }, { subjectId: 'subject-2' }],
+        contextRows({ session: createdSession }),
         subjectRows,
       ],
-      txSelectResults: [
-        [{ subjectId: 'subject-1' }, { subjectId: 'subject-2' }],
-        [],
-      ],
-      txInsertResults: [[{ id: 'session-1' }], []],
+      txInsertResults: [[], []],
     });
 
-    const result = await service.createSession(adminUser, 'assignment-1', {
-      sessionDate: '2026-01-10',
-      startTime: '15:00',
-      subjectIds: ['subject-1', 'subject-2'],
-    });
+    const result = await service.submitAttendance(
+      tutorUser,
+      'slot-1',
+      {
+        sessionDate: '2026-01-10',
+        status: 'PRESENT',
+        material: 'Persamaan kuadrat',
+      },
+      jpegFile,
+    );
 
-    expect(result.id).toBe('session-1');
-    expect(result.status).toBe('SCHEDULED');
-    expect(result.subjects).toEqual([{ id: 'subject-1', name: 'Matematika' }]);
+    expect(result.status).toBe('PENDING_VERIFICATION');
+    expect(result.material).toBe('Persamaan kuadrat');
+    expect(result.hasPhoto).toBe(true);
+    expect(result.tutorVerifiedBy).toBe('tutor-1');
+    expect(result.parentVerifiedAt).toBeNull();
+
+    expect(storage.put).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^lesson-sessions\/[0-9a-f-]+\/[0-9a-f-]+\.jpg$/,
+      ),
+      jpegFile.buffer,
+      'image/jpeg',
+    );
 
     const sessionInsert = txInsert.calls.find(
       (call) => call.table === lessonSessions,
     );
     expect(sessionInsert?.values).toMatchObject({
       assignmentId: 'assignment-1',
-      status: 'SCHEDULED',
+      scheduleSlotId: 'slot-1',
+      sessionDate: '2026-01-10',
+      startTime: '15:00',
+      endTime: '16:30',
+      status: 'PENDING_VERIFICATION',
+      material: 'Persamaan kuadrat',
+      photoMimeType: 'image/jpeg',
+      photoSizeBytes: 3,
+      recordedBy: 'tutor-1',
+      tutorVerifiedBy: 'tutor-1',
     });
     const subjectInsert = txInsert.calls.find(
       (call) => call.table === lessonSessionSubjects,
     );
     expect(subjectInsert?.values).toEqual([
-      { lessonSessionId: 'session-1', subjectId: 'subject-1' },
-      { lessonSessionId: 'session-1', subjectId: 'subject-2' },
+      { lessonSessionId: expect.any(String), subjectId: 'subject-1' },
+      { lessonSessionId: expect.any(String), subjectId: 'subject-2' },
     ]);
-    expect(txDelete.delete).not.toHaveBeenCalled();
   });
 
-  it('rejects sessions with subjects outside the registration', async () => {
-    const { service } = buildService({
-      selectResults: [[assignmentRow]],
-      txSelectResults: [[]],
+  it('does not count admin submission as tutor verification', async () => {
+    const { service, txInsert } = buildService({
+      selectResults: [
+        [slotRow],
+        [],
+        [{ subjectId: 'subject-1' }],
+        contextRows({ session: sessionRow({ tutorVerifiedBy: null, tutorVerifiedAt: null }) }),
+        subjectRows,
+      ],
+      txInsertResults: [[], []],
     });
 
-    await expect(
-      service.createSession(adminUser, 'assignment-1', {
+    await service.submitAttendance(
+      adminUser,
+      'slot-1',
+      {
         sessionDate: '2026-01-10',
-        startTime: '15:00',
-        subjectIds: ['subject-unknown'],
+        status: 'PRESENT',
+        material: 'Persamaan kuadrat',
+      },
+      jpegFile,
+    );
+
+    const sessionInsert = txInsert.calls.find(
+      (call) => call.table === lessonSessions,
+    );
+    expect(sessionInsert?.values).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+    });
+  });
+
+  it('requires material and exactly one photo for PRESENT', async () => {
+    const { service } = buildService({});
+
+    await expect(
+      service.submitAttendance(tutorUser, 'slot-1', {
+        sessionDate: '2026-01-10',
+        status: 'PRESENT',
+        material: 'Materi',
       }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.submitAttendance(
+        tutorUser,
+        'slot-1',
+        { sessionDate: '2026-01-10', status: 'PRESENT', material: '   ' },
+        jpegFile,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rejects a schedule conflict for the same student across assignments', async () => {
-    const { service, txInsert } = buildService({
-      selectResults: [[assignmentRow]],
-      txSelectResults: [
-        [{ subjectId: 'subject-1' }],
-        [
-          {
-            id: 'other-session',
-            startTime: '15:00',
-            sessionDurationMinutes: null,
-          },
-        ],
-      ],
+  it('rejects unsupported photo mime type', async () => {
+    const { service, storage } = buildService({});
+
+    await expect(
+      service.submitAttendance(
+        tutorUser,
+        'slot-1',
+        { sessionDate: '2026-01-10', status: 'PRESENT', material: 'Materi' },
+        { buffer: Buffer.from('x'), mimetype: 'application/pdf', size: 1 },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('rejects attendance for a slot owned by another tutor', async () => {
+    const { service } = buildService({
+      selectResults: [[slotRow]],
     });
 
     await expect(
-      service.createSession(adminUser, 'assignment-1', {
-        sessionDate: '2026-01-10',
-        startTime: '15:00',
-        subjectIds: ['subject-1'],
-      }),
+      service.submitAttendance(
+        { ...tutorUser, id: 'tutor-2' },
+        'slot-1',
+        { sessionDate: '2026-01-10', status: 'PRESENT', material: 'Materi' },
+        jpegFile,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects a session date that does not match the slot day', async () => {
+    const { service } = buildService({
+      selectResults: [[slotRow]],
+    });
+
+    await expect(
+      service.submitAttendance(
+        tutorUser,
+        'slot-1',
+        { sessionDate: '2026-01-09', status: 'PRESENT', material: 'Materi' },
+        jpegFile,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects duplicate attendance for the same slot and date', async () => {
+    const { service, txInsert } = buildService({
+      selectResults: [[slotRow], [{ id: 'session-1' }]],
+    });
+
+    await expect(
+      service.submitAttendance(
+        tutorUser,
+        'slot-1',
+        { sessionDate: '2026-01-10', status: 'PRESENT', material: 'Materi' },
+        jpegFile,
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(txInsert.insert).not.toHaveBeenCalled();
   });
 
-  it('rejects session creation for another tutor assignment', async () => {
-    const { service } = buildService({
-      selectResults: [[assignmentRow]],
+  it('records ABSENT directly without photo or material', async () => {
+    const absentSession = sessionRow({
+      status: 'ABSENT',
+      material: null,
+      photoKey: null,
+      photoMimeType: null,
+      photoSizeBytes: null,
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+    });
+    const { service, storage, txInsert } = buildService({
+      selectResults: [
+        [slotRow],
+        [],
+        [{ subjectId: 'subject-1' }],
+        contextRows({ session: absentSession }),
+        subjectRows,
+      ],
+      txInsertResults: [[], []],
     });
 
-    await expect(
-      service.createSession({ ...tutorUser, id: 'tutor-2' }, 'assignment-1', {
-        sessionDate: '2026-01-10',
-        startTime: '15:00',
-        subjectIds: ['subject-1'],
-      }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    const result = await service.submitAttendance(tutorUser, 'slot-1', {
+      sessionDate: '2026-01-10',
+      status: 'ABSENT',
+    });
+
+    expect(result.status).toBe('ABSENT');
+    expect(result.material).toBeNull();
+    expect(result.hasPhoto).toBe(false);
+    expect(storage.put).not.toHaveBeenCalled();
+    const sessionInsert = txInsert.calls.find(
+      (call) => call.table === lessonSessions,
+    );
+    expect(sessionInsert?.values).toMatchObject({
+      status: 'ABSENT',
+      material: null,
+      photoKey: null,
+      photoMimeType: null,
+      photoSizeBytes: null,
+      tutorVerifiedBy: null,
+    });
   });
 
-  it('completes a session using the tariff effective on session date', async () => {
+  it('completes a session when the parent verifies after tutor verification', async () => {
     const completedSession = sessionRow({
       status: 'COMPLETED',
-      recordedBy: 'tutor-1',
-      recordedAt: now,
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
       tariffId: 'tariff-1',
       pricePerSession: 35000,
       tutorFee: 25000,
       sessionDurationMinutes: 90,
     });
     const { service, txUpdate } = buildService({
-      txSelectResults: [
-        contextRows(),
-        [
-          {
-            id: 'tariff-1',
-            levelId: 'level-1',
-            pricePerSession: 35000,
-            tutorFee: 25000,
-            sessionDurationMinutes: 90,
-            effectiveFrom: '2026-01-01',
-            createdAt: now,
-          },
-        ],
-      ],
+      txSelectResults: [contextRows(), [tariffRow]],
       selectResults: [contextRows({ session: completedSession }), subjectRows],
     });
 
-    const result = await service.updateAttendance(tutorUser, 'session-1', {
-      status: 'COMPLETED',
-    });
+    const result = await service.verifySession(parentUser, 'session-1');
 
     expect(result.status).toBe('COMPLETED');
     expect(result.pricePerSession).toBe(35000);
     expect(result.tutorFee).toBe(25000);
     expect(result.institutionFee).toBe(10000);
-    const update = txUpdate.calls.find((call) => call.table === lessonSessions);
-    expect(update?.values).toMatchObject({
+    expect(result.parentVerifiedBy).toBe('parent-1');
+
+    const completionUpdate = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions && call.values?.status === 'COMPLETED',
+    );
+    expect(completionUpdate?.values).toMatchObject({
       status: 'COMPLETED',
       tariffId: 'tariff-1',
       pricePerSession: 35000,
       tutorFee: 25000,
       sessionDurationMinutes: 90,
-      recordedBy: 'tutor-1',
     });
   });
 
-  it('rejects COMPLETED when no tariff applies to session date', async () => {
+  it('completes a session when tutor verifies after parent verification', async () => {
+    const parentVerifiedSession = sessionRow({
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: parentVerifiedSession }), [tariffRow]],
+      selectResults: [
+        contextRows({
+          session: sessionRow({
+            status: 'COMPLETED',
+            parentVerifiedBy: 'parent-1',
+            parentVerifiedAt: now,
+            tariffId: 'tariff-1',
+            pricePerSession: 35000,
+            tutorFee: 25000,
+            sessionDurationMinutes: 90,
+          }),
+        }),
+        subjectRows,
+      ],
+    });
+
+    const result = await service.verifySession(tutorUser, 'session-1');
+
+    expect(result.status).toBe('COMPLETED');
+    const completionUpdate = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions && call.values?.status === 'COMPLETED',
+    );
+    expect(completionUpdate?.values).toMatchObject({
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+    });
+  });
+
+  it('keeps the session pending when only one party has verified', async () => {
+    const parentVerifiedSession = sessionRow({
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: parentVerifiedSession })],
+      selectResults: [contextRows({ session: parentVerifiedSession }), subjectRows],
+    });
+
+    const result = await service.verifySession(parentUser, 'session-1');
+
+    // Already verified by parent, so idempotent no-op.
+    expect(result.status).toBe('PENDING_VERIFICATION');
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects completion when no tariff applies to session date', async () => {
     const { service, txUpdate } = buildService({
       txSelectResults: [contextRows(), []],
     });
 
     await expect(
-      service.updateAttendance(adminUser, 'session-1', { status: 'COMPLETED' }),
+      service.verifySession(parentUser, 'session-1'),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(txUpdate.update).not.toHaveBeenCalled();
+    expect(
+      txUpdate.calls.some((call) => call.values?.status === 'COMPLETED'),
+    ).toBe(false);
   });
 
-  it('clears snapshots when marking a session ABSENT', async () => {
+  it('rejects verification by a non-owner tutor or parent', async () => {
+    const { service } = buildService({
+      txSelectResults: [
+        contextRows({ session: sessionRow({ tutorVerifiedBy: null, tutorVerifiedAt: null }) }),
+      ],
+    });
+
+    await expect(
+      service.verifySession({ ...tutorUser, id: 'tutor-2' }, 'session-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const second = buildService({
+      txSelectResults: [
+        contextRows({ session: sessionRow({ tutorVerifiedBy: null, tutorVerifiedAt: null }) }),
+      ],
+    });
+    await expect(
+      second.service.verifySession({ ...parentUser, id: 'parent-2' }, 'session-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects verification on a non-pending session', async () => {
+    const { service } = buildService({
+      txSelectResults: [
+        contextRows({
+          session: sessionRow({
+            status: 'ABSENT',
+            tutorVerifiedBy: null,
+            tutorVerifiedAt: null,
+          }),
+        }),
+      ],
+    });
+
+    await expect(
+      service.verifySession(parentUser, 'session-1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('returns the session photo for an authorized user', async () => {
+    const { service, storage } = buildService({
+      selectResults: [contextRows()],
+    });
+
+    const photo = await service.getPhoto(parentUser, 'session-1');
+
+    expect(photo.mimeType).toBe('image/jpeg');
+    expect(photo.stream).toBeInstanceOf(Readable);
+    expect(storage.get).toHaveBeenCalledWith('lesson-sessions/session-1/photo.jpg');
+  });
+
+  it('rejects photo access for another parent and when no photo exists', async () => {
+    const { service } = buildService({
+      selectResults: [contextRows()],
+    });
+
+    await expect(
+      service.getPhoto({ ...parentUser, id: 'parent-2' }, 'session-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    const noPhoto = buildService({
+      selectResults: [
+        contextRows({
+          session: sessionRow({ photoKey: null, photoMimeType: null, photoSizeBytes: null }),
+        }),
+      ],
+    });
+    await expect(
+      noPhoto.service.getPhoto(adminUser, 'session-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('allows admin correction to ABSENT and clears snapshot and verifications', async () => {
+    const completedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
     const absentSession = sessionRow({
       status: 'ABSENT',
-      recordedBy: 'admin-1',
-      recordedAt: now,
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+      parentVerifiedBy: null,
+      parentVerifiedAt: null,
     });
     const { service, txUpdate } = buildService({
-      txSelectResults: [contextRows()],
+      txSelectResults: [contextRows({ session: completedSession })],
       selectResults: [contextRows({ session: absentSession }), subjectRows],
     });
 
@@ -416,63 +706,22 @@ describe('LessonSessionsService', () => {
       pricePerSession: null,
       tutorFee: null,
       sessionDurationMinutes: null,
+      tutorVerifiedBy: null,
+      tutorVerifiedAt: null,
+      parentVerifiedBy: null,
+      parentVerifiedAt: null,
       recordedBy: 'admin-1',
     });
   });
 
-  it('prevents tutors from changing terminal sessions', async () => {
-    const { service, txSelect, txUpdate } = buildService({
-      txSelectResults: [
-        contextRows({
-          session: { status: 'COMPLETED', pricePerSession: 35000, tutorFee: 25000 },
-        }),
-      ],
+  it('rejects admin marking COMPLETED before both parties verify', async () => {
+    const pendingSession = sessionRow({
+      status: 'PENDING_VERIFICATION',
+      parentVerifiedBy: null,
+      parentVerifiedAt: null,
     });
-
-    await expect(
-      service.updateAttendance(tutorUser, 'session-1', { status: 'ABSENT' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(txSelect.select).toHaveBeenCalledTimes(1);
-    expect(txUpdate.update).not.toHaveBeenCalled();
-  });
-
-  it('prevents rescheduling a non-scheduled session', async () => {
-    const { service } = buildService({
-      txSelectResults: [
-        contextRows({ session: { status: 'COMPLETED' } }),
-      ],
-    });
-
-    await expect(
-      service.updateSchedule(adminUser, 'session-1', { startTime: '16:00' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it('rejects rescheduling into a conflicting slot', async () => {
     const { service, txUpdate } = buildService({
-      txSelectResults: [
-        contextRows(),
-        [
-          {
-            id: 'other-session',
-            startTime: '16:30',
-            sessionDurationMinutes: null,
-          },
-        ],
-      ],
-    });
-
-    await expect(
-      service.updateSchedule(adminUser, 'session-1', { startTime: '16:00' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(txUpdate.update).not.toHaveBeenCalled();
-  });
-
-  it('rejects completing a session before its session date', async () => {
-    const { service, txUpdate } = buildService({
-      txSelectResults: [
-        contextRows({ session: { sessionDate: '2999-01-10' } }),
-      ],
+      txSelectResults: [contextRows({ session: pendingSession })],
     });
 
     await expect(
@@ -481,28 +730,14 @@ describe('LessonSessionsService', () => {
     expect(txUpdate.update).not.toHaveBeenCalled();
   });
 
-  it('does not recalculate the snapshot when status stays COMPLETED', async () => {
-    const completedSession = sessionRow({
-      status: 'COMPLETED',
-      recordedBy: 'tutor-1',
-      recordedAt: now,
-      tariffId: 'tariff-1',
-      pricePerSession: 35000,
-      tutorFee: 25000,
-      sessionDurationMinutes: 90,
-    });
-    const { service, txUpdate } = buildService({
-      txSelectResults: [contextRows({ session: completedSession })],
-      selectResults: [contextRows({ session: completedSession }), subjectRows],
+  it('rejects attendance correction by a tutor', async () => {
+    const { service } = buildService({
+      txSelectResults: [contextRows()],
     });
 
-    const result = await service.updateAttendance(adminUser, 'session-1', {
-      status: 'COMPLETED',
-    });
-
-    expect(result.pricePerSession).toBe(35000);
-    expect(result.tutorFee).toBe(25000);
-    expect(txUpdate.update).not.toHaveBeenCalled();
+    await expect(
+      service.updateAttendance(tutorUser, 'session-1', { status: 'ABSENT' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('hides a session from a parent who does not own the student', async () => {
@@ -513,5 +748,23 @@ describe('LessonSessionsService', () => {
     await expect(
       service.findOne({ ...parentUser, id: 'parent-2' }, 'session-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('filters sessions by schedule slot id', async () => {
+    const dbSelect = createSelectMock([[], [{ total: 0 }], []]);
+    const storage = createStorageMock();
+    const service = new LessonSessionsService(
+      { select: dbSelect.select } as unknown as DrizzleDB,
+      storage as unknown as StorageService,
+    );
+
+    const result = await service.findAll(adminUser, {
+      page: 1,
+      limit: 20,
+      scheduleSlotId: 'slot-1',
+    });
+
+    expect(result.data).toEqual([]);
+    expect(dbSelect.chains[0].where).toHaveBeenCalled();
   });
 });

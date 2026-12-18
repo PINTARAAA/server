@@ -20,6 +20,7 @@ export const offerStatusEnum = pgEnum('offer_status', [
 
 export const lessonSessionStatusEnum = pgEnum('lesson_session_status', [
   'SCHEDULED',
+  'PENDING_VERIFICATION',
   'COMPLETED',
   'ABSENT',
   'CANCELLED',
