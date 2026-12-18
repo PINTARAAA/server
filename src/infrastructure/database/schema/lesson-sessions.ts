@@ -6,12 +6,14 @@ import {
   integer,
   pgTable,
   primaryKey,
+  smallint,
   text,
   time,
   timestamp,
   unique,
   uniqueIndex,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { lessonSessionStatusEnum } from './enums.js';
 import { lessonScheduleSlots } from './lesson-schedules.js';
@@ -55,6 +57,15 @@ export const lessonSessions = pgTable(
       onDelete: 'set null',
     }),
     parentVerifiedAt: timestamp('parent_verified_at', { withTimezone: true }),
+    parentRating: smallint('parent_rating'),
+    parentRatingComment: varchar('parent_rating_comment', { length: 500 }),
+    parentRatedAt: timestamp('parent_rated_at', { withTimezone: true }),
+    parentRatingUpdatedAt: timestamp('parent_rating_updated_at', {
+      withTimezone: true,
+    }),
+    parentRatingEditCount: smallint('parent_rating_edit_count')
+      .notNull()
+      .default(0),
     tariffId: uuid('tariff_id').references(() => educationLevelTariffs.id, {
       onDelete: 'restrict',
     }),
@@ -118,6 +129,21 @@ export const lessonSessions = pgTable(
         ${table.tutorVerifiedAt} IS NOT NULL
         AND ${table.parentVerifiedAt} IS NOT NULL
       )`,
+    ),
+    check(
+      'lesson_sessions_parent_rating_range_check',
+      sql`${table.parentRating} IS NULL OR (
+        ${table.parentRating} >= 1
+        AND ${table.parentRating} <= 5
+      )`,
+    ),
+    check(
+      'lesson_sessions_parent_rating_comment_check',
+      sql`${table.parentRatingComment} IS NULL OR ${table.parentRating} IS NOT NULL`,
+    ),
+    check(
+      'lesson_sessions_parent_rating_edit_count_check',
+      sql`${table.parentRatingEditCount} >= 0 AND ${table.parentRatingEditCount} <= 1`,
     ),
   ],
 );

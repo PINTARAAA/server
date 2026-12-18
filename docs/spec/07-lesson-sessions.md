@@ -110,6 +110,11 @@ Catatan kejadian sesi les nyata; dibuat saat absensi diisi dari slot jadwal ruti
 | `tutor_verified_at` | timestamptz | Nullable |
 | `parent_verified_by` | uuid | Nullable, FK `users.id`, set null |
 | `parent_verified_at` | timestamptz | Nullable |
+| `parent_rating` | smallint | Nullable; rating Wali 1–5 |
+| `parent_rating_comment` | varchar(500) | Nullable; pesan rating, hanya boleh ada jika `parent_rating` terisi |
+| `parent_rated_at` | timestamptz | Nullable; waktu rating pertama dibuat |
+| `parent_rating_updated_at` | timestamptz | Nullable; waktu edit rating |
+| `parent_rating_edit_count` | smallint | Not null, default 0; maksimal 1 (check 0–1) |
 | `tariff_id` | uuid | Nullable, FK `education_level_tariffs.id`, restrict |
 | `price_per_session` | integer | Nullable; snapshot tarif wali murid |
 | `tutor_fee` | integer | Nullable; snapshot honor tutor |
@@ -127,6 +132,10 @@ Constraint:
   - Jika `status IN ('PENDING_VERIFICATION', 'COMPLETED')`: `material` tidak null dan tidak kosong, `photo_key`, `photo_mime_type`, `photo_size_bytes` tidak null, serta `photo_size_bytes > 0`.
 - Check verifikasi penyelesaian:
   - Jika `status = 'COMPLETED'`: `tutor_verified_at` dan `parent_verified_at` wajib tidak null.
+- Check rating:
+  - `parent_rating` null atau 1–5.
+  - `parent_rating_comment` hanya boleh terisi jika `parent_rating` terisi.
+  - `parent_rating_edit_count` antara 0 dan 1.
 
 Index:
 - `lesson_sessions_assignment_id_idx(assignment_id)`
@@ -224,6 +233,17 @@ Aturan turunan:
   - Status tujuan `PENDING_VERIFICATION` memerlukan materi/foto yang ada; snapshot tarif dikosongkan dan verifikasi kedua pihak direset.
   - Status tujuan `ABSENT`/`CANCELLED` mengosongkan snapshot tarif dan verifikasi (materi/foto lama tetap disimpan sebagai jejak audit).
   - `recorded_by`/`recorded_at` diperbarui ke Admin yang melakukan koreksi.
+  - Reset verifikasi juga mengosongkan rating Wali (`parent_rating`, `parent_rating_comment`, `parent_rated_at`, `parent_rating_updated_at`, dan `parent_rating_edit_count = 0`).
+
+### Rating Sesi oleh Wali
+
+- Rating bersifat opsional: Wali dapat memverifikasi sesi tanpa memberi rating.
+- Rating berupa bintang 1–5 dan pesan opsional maksimal 500 karakter; pesan hanya boleh dikirim bersama rating.
+- Rating dapat diisi saat verifikasi (`POST /sessions/:id/verify`) atau setelah verifikasi melalui `PATCH /sessions/:id/rating` dalam **7 hari sejak `parent_verified_at`**.
+- Rating dapat diubah **maksimal 1 kali** dalam **7 hari sejak `parent_rated_at`** (rating pertama dibuat).
+- Jika rating diubah, `parent_rating_updated_at` diisi dan `parent_rating_edit_count` menjadi 1; upaya edit berikutnya atau di luar jendela waktu ditolak `409`.
+- Rating terlihat oleh `ADMIN`, `TUTOR` pemilik assignment, dan `PARENT` pemilik siswa pada detail sesi.
+- Rating mengikuti sesi; reset verifikasi oleh Admin mengosongkan rating.
 
 ### Foto Dokumentasi dan Storage
 
@@ -302,10 +322,18 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 #### `POST /sessions/:id/verify`
 
 - Akses: `TUTOR` pemilik assignment, `PARENT` pemilik siswa.
-- Body: kosong.
-- Perilaku: mencatat verifikasi pihak sesuai role; jika kedua verifikasi sudah lengkap, mengubah status menjadi `COMPLETED` dan menyimpan snapshot tarif sesuai `session_date`.
+- Body (opsional): `{ "rating"?: 1..5, "comment"?: string (maks 500) }`. Komentar tanpa rating ditolak `400`.
+- Perilaku: mencatat verifikasi pihak sesuai role; jika Wali mengirim rating, rating dan komentar disimpan bersamaan (`parent_rated_at` diisi, `parent_rating_edit_count = 0`); jika kedua verifikasi sudah lengkap, mengubah status menjadi `COMPLETED` dan menyimpan snapshot tarif sesuai `session_date`.
 - Response `200`: `LessonSession`.
-- Error: `403`, `404`, `409` (sesi bukan `PENDING_VERIFICATION` atau tarif tidak ditemukan).
+- Error: `400` (rating/pesan tidak valid), `403`, `404`, `409` (sesi bukan `PENDING_VERIFICATION` atau tarif tidak ditemukan).
+
+#### `PATCH /sessions/:id/rating`
+
+- Akses: `PARENT` pemilik siswa.
+- Body: `{ "rating": 1..5, "comment"?: string (maks 500) }`.
+- Perilaku: mengisi rating pertama (dalam 7 hari sejak verifikasi Wali) atau mengubah rating yang sudah ada (maksimal 1 kali, dalam 7 hari sejak `parent_rated_at`).
+- Response `200`: `LessonSession`.
+- Error: `400`, `403`, `404`, `409` (sesi belum diverifikasi, jendela waktu lewat, atau kuota edit habis).
 
 #### `PATCH /sessions/:id/attendance`
 
@@ -397,6 +425,11 @@ LessonSession {
   tutorVerifiedAt: string | null;
   parentVerifiedBy: string | null;
   parentVerifiedAt: string | null;
+  parentRating: number | null;
+  parentRatingComment: string | null;
+  parentRatedAt: string | null;
+  parentRatingUpdatedAt: string | null;
+  parentRatingEditCount: number;
   tariffId: string | null;
   pricePerSession: number | null;
   tutorFee: number | null;

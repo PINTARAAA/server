@@ -20,6 +20,8 @@ import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js
 import { LessonSessionsService } from '../services/lesson-sessions.service.js';
 import { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
 import { UpdateSessionAttendanceDto } from '../dto/update-session-attendance.dto.js';
+import { VerifySessionDto } from '../dto/verify-session.dto.js';
+import { RateSessionDto } from '../dto/rate-session.dto.js';
 import {
   LessonSessionDto,
   LessonSessionListResponseDto,
@@ -96,6 +98,7 @@ export class SessionsController {
   @ApiOperation({ summary: 'Verify a pending lesson session as parent' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: LessonSessionDto })
+  @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Invalid rating or comment data' })
   @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another parent' })
   @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
   @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Session is not awaiting verification or tariff not found' })
@@ -105,8 +108,26 @@ export class SessionsController {
   verify(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VerifySessionDto,
   ): Promise<LessonSessionDto> {
-    return this.lessonSessionsService.verifySession(user, id);
+    return this.lessonSessionsService.verifySession(user, id, dto);
+  }
+
+  @ApiOperation({ summary: 'Rate or edit rating of a verified session as parent' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: LessonSessionDto })
+  @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Invalid rating or comment data' })
+  @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Session belongs to another parent' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Session not found' })
+  @ApiResponse({ status: 409, type: ErrorResponseDto, description: 'Session not verified, rating window expired, or edit limit reached' })
+  @Roles('PARENT')
+  @Patch(':id/rating')
+  rateSession(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RateSessionDto,
+  ): Promise<LessonSessionDto> {
+    return this.lessonSessionsService.rateSession(user, id, dto);
   }
 
   @ApiOperation({ summary: 'Correct lesson session attendance (Admin)' })

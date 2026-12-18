@@ -94,6 +94,32 @@ export class LessonSessionDto {
   })
   parentVerifiedAt!: string | null;
 
+  @ApiProperty({ example: 5, nullable: true, type: Number, minimum: 1, maximum: 5 })
+  parentRating!: number | null;
+
+  @ApiProperty({
+    example: 'Tutor menjelaskan materi dengan baik.',
+    nullable: true,
+  })
+  parentRatingComment!: string | null;
+
+  @ApiProperty({
+    example: '2026-01-10T15:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  parentRatedAt!: string | null;
+
+  @ApiProperty({
+    example: '2026-01-11T15:00:00.000Z',
+    format: 'date-time',
+    nullable: true,
+  })
+  parentRatingUpdatedAt!: string | null;
+
+  @ApiProperty({ example: 0, type: Number, minimum: 0, maximum: 1 })
+  parentRatingEditCount!: number;
+
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c', nullable: true })
   tariffId!: string | null;
 

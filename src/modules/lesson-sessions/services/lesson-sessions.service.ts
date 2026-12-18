@@ -58,6 +58,8 @@ import { STORAGE, type StorageService } from '../../../infrastructure/storage/st
 import type { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
 import type { SubmitAttendanceDto } from '../dto/submit-attendance.dto.js';
 import type { UpdateSessionAttendanceDto } from '../dto/update-session-attendance.dto.js';
+import type { VerifySessionDto } from '../dto/verify-session.dto.js';
+import type { RateSessionDto } from '../dto/rate-session.dto.js';
 import type {
   LessonSessionDto,
   LessonSessionSubjectDto,
@@ -75,6 +77,8 @@ type DbReader = Pick<DrizzleDB, 'select'>;
 
 const parentUsers = alias(users, 'parent_users');
 
+const SESSION_RATING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
 export interface UploadedPhotoFile {
   buffer: Buffer;
   mimetype: string;
@@ -84,6 +88,15 @@ export interface UploadedPhotoFile {
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function normalizeRatingComment(comment: string | undefined): string | null {
+  const trimmed = comment?.trim();
+  return trimmed ? trimmed : null;
 }
 
 function formatDateOnly(value: string | Date): string {
@@ -583,7 +596,17 @@ export class LessonSessionsService {
     );
   }
 
-  async verifySession(user: AuthUser, id: string): Promise<LessonSessionDto> {
+  async verifySession(
+    user: AuthUser,
+    id: string,
+    dto: VerifySessionDto = {},
+  ): Promise<LessonSessionDto> {
+    const rating = dto.rating;
+    const comment = normalizeRatingComment(dto.comment);
+    if (comment && rating === undefined) {
+      throw new BadRequestException('Rating wajib diisi jika menyertakan pesan');
+    }
+
     await this.db.transaction(async (tx) => {
       const context = await this.getSessionContext(tx, id);
 
@@ -610,6 +633,15 @@ export class LessonSessionsService {
           tutorVerifiedAt: context.session.tutorVerifiedAt ?? now,
           parentVerifiedBy: user.id,
           parentVerifiedAt: now,
+          ...(rating !== undefined
+            ? {
+                parentRating: rating,
+                parentRatingComment: comment,
+                parentRatedAt: now,
+                parentRatingUpdatedAt: null,
+                parentRatingEditCount: 0,
+              }
+            : {}),
           updatedAt: now,
         })
         .where(eq(lessonSessions.id, id));
@@ -626,6 +658,85 @@ export class LessonSessionsService {
           pricePerSession: tariff.pricePerSession,
           tutorFee: tariff.tutorFee,
           sessionDurationMinutes: tariff.sessionDurationMinutes,
+          updatedAt: now,
+        })
+        .where(eq(lessonSessions.id, id));
+    });
+
+    return this.loadDetail(id);
+  }
+
+  async rateSession(
+    user: AuthUser,
+    id: string,
+    dto: RateSessionDto,
+  ): Promise<LessonSessionDto> {
+    const comment = normalizeRatingComment(dto.comment);
+
+    await this.db.transaction(async (tx) => {
+      const context = await this.getSessionContext(tx, id);
+
+      if (user.role !== 'PARENT') {
+        throw new ForbiddenException('Hanya Wali yang dapat memberi rating sesi');
+      }
+      if (context.student.parentId !== user.id) {
+        throw new ForbiddenException('Sesi les bukan milik anak Anda');
+      }
+      if (!context.session.parentVerifiedAt) {
+        throw new ConflictException(
+          'Sesi harus diverifikasi Wali terlebih dahulu sebelum memberi rating',
+        );
+      }
+
+      const now = new Date();
+      const existingRating = context.session.parentRating ?? null;
+
+      if (existingRating === null) {
+        const verifiedAt = toDate(context.session.parentVerifiedAt);
+        if (now.getTime() - verifiedAt.getTime() > SESSION_RATING_WINDOW_MS) {
+          throw new ConflictException(
+            'Rating hanya dapat diisi dalam 7 hari setelah verifikasi Wali',
+          );
+        }
+        await tx
+          .update(lessonSessions)
+          .set({
+            parentRating: dto.rating,
+            parentRatingComment: comment,
+            parentRatedAt: now,
+            parentRatingUpdatedAt: null,
+            parentRatingEditCount: 0,
+            updatedAt: now,
+          })
+          .where(eq(lessonSessions.id, id));
+        return;
+      }
+
+      if ((context.session.parentRatingEditCount ?? 0) >= 1) {
+        throw new ConflictException('Rating hanya dapat diubah satu kali');
+      }
+      const ratedAt = context.session.parentRatedAt;
+      if (
+        !ratedAt ||
+        now.getTime() - toDate(ratedAt).getTime() > SESSION_RATING_WINDOW_MS
+      ) {
+        throw new ConflictException(
+          'Batas waktu 7 hari untuk mengubah rating telah lewat',
+        );
+      }
+      if (
+        existingRating === dto.rating &&
+        (context.session.parentRatingComment ?? null) === comment
+      ) {
+        return;
+      }
+      await tx
+        .update(lessonSessions)
+        .set({
+          parentRating: dto.rating,
+          parentRatingComment: comment,
+          parentRatingUpdatedAt: now,
+          parentRatingEditCount: 1,
           updatedAt: now,
         })
         .where(eq(lessonSessions.id, id));
@@ -732,6 +843,11 @@ export class LessonSessionsService {
             tutorVerifiedAt: now,
             parentVerifiedBy: null,
             parentVerifiedAt: null,
+            parentRating: null,
+            parentRatingComment: null,
+            parentRatedAt: null,
+            parentRatingUpdatedAt: null,
+            parentRatingEditCount: 0,
             recordedBy: user.id,
             recordedAt: now,
             updatedAt: now,
@@ -752,6 +868,11 @@ export class LessonSessionsService {
           tutorVerifiedAt: null,
           parentVerifiedBy: null,
           parentVerifiedAt: null,
+          parentRating: null,
+          parentRatingComment: null,
+          parentRatedAt: null,
+          parentRatingUpdatedAt: null,
+          parentRatingEditCount: 0,
           recordedBy: user.id,
           recordedAt: now,
           updatedAt: now,
@@ -921,6 +1042,16 @@ export class LessonSessionsService {
       parentVerifiedAt: session.parentVerifiedAt
         ? toIso(session.parentVerifiedAt)
         : null,
+      parentRating:
+        session.parentRating === null || session.parentRating === undefined
+          ? null
+          : Number(session.parentRating),
+      parentRatingComment: session.parentRatingComment ?? null,
+      parentRatedAt: session.parentRatedAt ? toIso(session.parentRatedAt) : null,
+      parentRatingUpdatedAt: session.parentRatingUpdatedAt
+        ? toIso(session.parentRatingUpdatedAt)
+        : null,
+      parentRatingEditCount: Number(session.parentRatingEditCount ?? 0),
       tariffId: session.tariffId ?? null,
       pricePerSession,
       tutorFee,

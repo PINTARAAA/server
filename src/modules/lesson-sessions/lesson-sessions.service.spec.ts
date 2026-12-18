@@ -111,6 +111,11 @@ function sessionRow(overrides?: Record<string, unknown>) {
     tutorVerifiedAt: now,
     parentVerifiedBy: null,
     parentVerifiedAt: null,
+    parentRating: null,
+    parentRatingComment: null,
+    parentRatedAt: null,
+    parentRatingUpdatedAt: null,
+    parentRatingEditCount: 0,
     tariffId: null,
     pricePerSession: null,
     tutorFee: null,
@@ -723,6 +728,251 @@ describe('LessonSessionsService', () => {
       pricePerSession: 35000,
       tutorFee: 25000,
     });
+  });
+
+  it('saves an optional rating and comment during parent verification', async () => {
+    const completedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+      parentRating: 5,
+      parentRatingComment: 'Mantap',
+      parentRatedAt: now,
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows(), [tariffRow]],
+      selectResults: [contextRows({ session: completedSession }), subjectRows],
+    });
+
+    const result = await service.verifySession(parentUser, 'session-1', {
+      rating: 5,
+      comment: '  Mantap  ',
+    });
+
+    expect(result.parentRating).toBe(5);
+    expect(result.parentRatingComment).toBe('Mantap');
+    expect(result.parentRatingEditCount).toBe(0);
+
+    const verificationUpdate = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions &&
+        call.values?.parentVerifiedBy === 'parent-1',
+    );
+    expect(verificationUpdate?.values).toMatchObject({
+      parentRating: 5,
+      parentRatingComment: 'Mantap',
+      parentRatedAt: expect.any(Date),
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+    });
+  });
+
+  it('rejects a rating comment without a rating during verification', async () => {
+    const { service, transaction } = buildService({});
+
+    await expect(
+      service.verifySession(parentUser, 'session-1', {
+        comment: 'Bagus',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('allows a parent to add a rating after verification within 7 days', async () => {
+    const verifiedAt = new Date(Date.now() - 60_000);
+    const verifiedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: verifiedAt,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const ratedSession = sessionRow({
+      ...verifiedSession,
+      parentRating: 4,
+      parentRatingComment: 'Bagus',
+      parentRatedAt: new Date(),
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: verifiedSession })],
+      selectResults: [contextRows({ session: ratedSession }), subjectRows],
+    });
+
+    const result = await service.rateSession(parentUser, 'session-1', {
+      rating: 4,
+      comment: '  Bagus  ',
+    });
+
+    expect(result.parentRating).toBe(4);
+    expect(result.parentRatingComment).toBe('Bagus');
+    const update = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions && call.values?.parentRating === 4,
+    );
+    expect(update?.values).toMatchObject({
+      parentRating: 4,
+      parentRatingComment: 'Bagus',
+      parentRatedAt: expect.any(Date),
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+    });
+  });
+
+  it('rejects adding a rating more than 7 days after verification', async () => {
+    const verifiedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: verifiedSession })],
+    });
+
+    await expect(
+      service.rateSession(parentUser, 'session-1', { rating: 4 }),
+    ).rejects.toThrow('Rating hanya dapat diisi dalam 7 hari setelah verifikasi Wali');
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('allows editing a rating once within 7 days of the first rating', async () => {
+    const ratedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: new Date(Date.now() - 60_000),
+      parentRating: 4,
+      parentRatingComment: 'Bagus',
+      parentRatedAt: new Date(Date.now() - 60_000),
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const editedSession = sessionRow({
+      ...ratedSession,
+      parentRating: 5,
+      parentRatingComment: 'Sangat baik',
+      parentRatingUpdatedAt: new Date(),
+      parentRatingEditCount: 1,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: ratedSession })],
+      selectResults: [contextRows({ session: editedSession }), subjectRows],
+    });
+
+    const result = await service.rateSession(parentUser, 'session-1', {
+      rating: 5,
+      comment: 'Sangat baik',
+    });
+
+    expect(result.parentRating).toBe(5);
+    expect(result.parentRatingEditCount).toBe(1);
+    const update = txUpdate.calls.find(
+      (call) =>
+        call.table === lessonSessions && call.values?.parentRating === 5,
+    );
+    expect(update?.values).toMatchObject({
+      parentRating: 5,
+      parentRatingComment: 'Sangat baik',
+      parentRatingUpdatedAt: expect.any(Date),
+      parentRatingEditCount: 1,
+    });
+    expect(update?.values).not.toHaveProperty('parentRatedAt');
+  });
+
+  it('rejects a second rating edit', async () => {
+    const ratedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: new Date(Date.now() - 120_000),
+      parentRating: 5,
+      parentRatingComment: 'Sangat baik',
+      parentRatedAt: new Date(Date.now() - 60_000),
+      parentRatingUpdatedAt: new Date(Date.now() - 30_000),
+      parentRatingEditCount: 1,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: ratedSession })],
+    });
+
+    await expect(
+      service.rateSession(parentUser, 'session-1', { rating: 3 }),
+    ).rejects.toThrow('Rating hanya dapat diubah satu kali');
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects editing a rating more than 7 days after it was first created', async () => {
+    const ratedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+      parentRating: 4,
+      parentRatingComment: 'Bagus',
+      parentRatedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+      parentRatingUpdatedAt: null,
+      parentRatingEditCount: 0,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [contextRows({ session: ratedSession })],
+    });
+
+    await expect(
+      service.rateSession(parentUser, 'session-1', { rating: 5 }),
+    ).rejects.toThrow('Batas waktu 7 hari untuk mengubah rating telah lewat');
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects rating before parent verification and by non-owner', async () => {
+    const pendingSession = sessionRow();
+    const { service } = buildService({
+      txSelectResults: [contextRows({ session: pendingSession })],
+    });
+    await expect(
+      service.rateSession(parentUser, 'session-1', { rating: 4 }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    const verifiedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: new Date(),
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const second = buildService({
+      txSelectResults: [contextRows({ session: verifiedSession })],
+    });
+    await expect(
+      second.service.rateSession(
+        { ...parentUser, id: 'parent-2' },
+        'session-1',
+        { rating: 4 },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('is idempotent when parent has already verified', async () => {
