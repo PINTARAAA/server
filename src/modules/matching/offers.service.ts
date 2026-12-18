@@ -7,7 +7,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, or, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { isPgErrorCode } from '../../common/database/pg-error.js';
+import { buildSearchCondition } from '../../common/query/list-query.js';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
@@ -36,6 +38,8 @@ import type {
 } from './dto/offer-response.dto.js';
 import { normalizeTime, slotsOverlap } from './matching.util.js';
 
+const parentUsers = alias(users, 'parent_users');
+
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
@@ -51,6 +55,7 @@ interface OfferContext {
   grade: typeof grades.$inferSelect;
   level: typeof educationLevels.$inferSelect;
   tutor: typeof users.$inferSelect;
+  parent: typeof users.$inferSelect;
   slot: typeof registrationScheduleSlots.$inferSelect;
   assignmentId: string | null;
   scheduleSlotId: string | null;
@@ -76,6 +81,13 @@ export class OffersService {
     }
     if (query.registrationSlotId) {
       conditions.push(eq(tutorOffers.registrationSlotId, query.registrationSlotId));
+    }
+    const searchCondition = buildSearchCondition(query.search, [
+      students.name,
+      users.name,
+    ]);
+    if (searchCondition) {
+      conditions.push(searchCondition);
     }
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
@@ -126,6 +138,8 @@ export class OffersService {
           studentRegistrations,
           eq(registrationScheduleSlots.registrationId, studentRegistrations.id),
         )
+        .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+        .innerJoin(users, eq(tutorOffers.tutorId, users.id))
         .where(where),
     ]);
     const total = Number(totalRow?.total ?? 0);
@@ -635,6 +649,7 @@ export class OffersService {
           grade: grades,
           level: educationLevels,
           tutor: users,
+          parent: parentUsers,
         })
         .from(tutorOffers)
         .innerJoin(
@@ -649,6 +664,7 @@ export class OffersService {
         .innerJoin(grades, eq(students.gradeId, grades.id))
         .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
         .innerJoin(users, eq(tutorOffers.tutorId, users.id))
+        .innerJoin(parentUsers, eq(students.parentId, parentUsers.id))
         .where(eq(tutorOffers.id, id))
         .limit(1),
       this.db
@@ -689,7 +705,7 @@ export class OffersService {
       throw new NotFoundException('Tawaran tidak ditemukan');
     }
 
-    const { offer, student, grade, level, tutor, slot } = context;
+    const { offer, student, grade, level, tutor, parent, slot } = context;
     const assignment = assignmentRows[0];
     const detail: TutorOfferDetailDto = {
       id: offer.id,
@@ -709,6 +725,12 @@ export class OffersService {
         name: student.name,
         gradeName: grade.name,
         levelName: level.name,
+      },
+      parent: {
+        id: parent.id,
+        name: parent.name,
+        email: parent.email ?? null,
+        phone: parent.phone ?? null,
       },
       scheduleSlot: {
         id: slot.id,

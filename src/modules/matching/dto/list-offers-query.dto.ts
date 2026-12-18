@@ -1,12 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsUUID } from 'class-validator';
-import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
+import { ListQueryDto } from '../../../common/dto/list-query.dto.js';
 import {
   offerStatusEnum,
   type OfferStatus,
 } from '../../../infrastructure/database/schema/index.js';
 
-export class ListOffersQueryDto extends PaginationQueryDto {
+export class ListOffersQueryDto extends ListQueryDto {
   @ApiPropertyOptional({ enum: offerStatusEnum.enumValues, example: 'PENDING' })
   @IsOptional()
   @IsIn(offerStatusEnum.enumValues)

@@ -63,6 +63,20 @@ export class OfferStudentDto {
   levelName!: string;
 }
 
+export class OfferParentDto {
+  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
+  id!: string;
+
+  @ApiProperty({ example: 'Siti Aminah' })
+  name!: string;
+
+  @ApiProperty({ example: 'siti@example.com', nullable: true })
+  email!: string | null;
+
+  @ApiProperty({ example: '081234567890', nullable: true })
+  phone!: string | null;
+}
+
 export class OfferSubjectDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   id!: string;
@@ -102,6 +116,9 @@ export class OfferLocationDto {
 export class TutorOfferDetailDto extends OfferSummaryDto {
   @ApiProperty({ type: OfferStudentDto })
   student!: OfferStudentDto;
+
+  @ApiProperty({ type: OfferParentDto })
+  parent!: OfferParentDto;
 
   @ApiProperty({ type: OfferScheduleSlotDto })
   scheduleSlot!: OfferScheduleSlotDto;

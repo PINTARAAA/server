@@ -154,6 +154,12 @@ function detailResults(offer: Record<string, unknown> = offerRow) {
         grade: { id: 'grade-1', name: 'Kelas 7' },
         level: { id: 'level-1', name: 'SMP' },
         tutor: { id: 'tutor-1', name: 'Tutor A' },
+        parent: {
+          id: 'parent-1',
+          name: 'Ibu Budi',
+          email: 'ibu@example.com',
+          phone: '081234567890',
+        },
       },
     ],
     [{ id: 'subject-1', name: 'Matematika' }],
