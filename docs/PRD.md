@@ -27,12 +27,13 @@ Siswa bukan aktor yang memiliki akun. Data siswa dikelola oleh wali murid dan di
 - Master data pembelajaran: jenjang, kelas, mata pelajaran, dan keterkaitan mata pelajaran dengan jenjang.
 - Pengelolaan tarif les per jenjang dan riwayat perubahannya.
 - Pencatatan sesi les dan absensi, termasuk perhitungan tagihan wali murid dan honor tutor.
+- Penerbitan invoice bulanan untuk Wali Murid dan penerbitan rekap honor bulanan untuk Tutor secara terpisah, termasuk pencatatan status pembayaran oleh Admin.
 
 ### Belum termasuk (untuk saat ini)
 - Onboarding tutor (tutor langsung ditambahkan oleh Admin).
 - OTP untuk login (semua aktor login dengan email atau nomor telepon dan password).
 - Multi-lembaga.
-- Pembayaran, penilaian tutor, dan laporan akademik.
+- Pembayaran mandiri Wali Murid melalui payment gateway, penilaian tutor, dan laporan akademik.
 
 ## 4. Alur Akun dan Autentikasi
 
@@ -160,7 +161,10 @@ Ketentuan tarif:
 9. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi maupun tanggal verifikasi. Snapshot tarif diisi saat sesi menjadi Terlaksana.
 10. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
 11. Sesi berstatus **Menunggu Verifikasi**, **Tidak Hadir**, atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
-12. Perhitungan tagihan dan honor pada tahap ini menghasilkan data rincian untuk keperluan operasional; proses pembayaran aktual belum termasuk dalam ruang lingkup.
+12. Admin menerbitkan invoice bulanan secara manual, biasanya sekitar tanggal 25 ke atas: semua sesi **Terlaksana** yang belum pernah ditagihkan dikelompokkan menjadi invoice per Wali Murid. Jatuh tempo default adalah hari terakhir bulan saat invoice diterbitkan dan dapat diatur Admin saat penerbitan. Sesi yang baru terverifikasi setelah periode berjalan (termasuk sesi setelah cutoff) ikut ditagihkan pada penerbitan berikutnya.
+13. Admin menerbitkan rekap honor Tutor secara terpisah dan manual, biasanya tanggal 1–2 bulan berikutnya. Rekap honor hanya memuat sesi **Terlaksana** yang sudah ditagihkan ke Wali Murid dan belum pernah dibayarkan ke Tutor; sesi yang invoicenya terbit belakangan ikut rekap honor pada penerbitan berikutnya.
+14. Invoice memuat rincian sesi per siswa (tanggal, mapel, durasi, nominal) dan dapat dilihat Wali Murid melalui aplikasi; rekap honor dapat dilihat Tutor melalui aplikasi.
+15. Pembayaran hanya dicatat oleh Admin dengan menandai invoice atau rekap honor sebagai lunas; pembayaran mandiri oleh Wali Murid dan integrasi payment gateway belum termasuk ruang lingkup. Sesi yang sudah ditagihkan atau sudah dibayarkan honornya tidak dapat dikoreksi absensinya.
 
 ## 10. Status dan Istilah
 
@@ -216,4 +220,4 @@ Ketentuan tarif:
 | Fase 2 | Pendaftaran siswa oleh Wali Murid dan verifikasi oleh Admin |
 | Fase 3 | Profil tutor: jenjang, mata pelajaran, ketersediaan waktu, alamat dan lokasi |
 | Fase 4 | Pencocokan tutor dan alur tawaran tutor |
-| Fase 5 | Master data pembelajaran dan tarif, pencatatan sesi les dan absensi, perhitungan tagihan dan honor |
+| Fase 5 | Master data pembelajaran dan tarif, pencatatan sesi les dan absensi, perhitungan tagihan dan honor, penerbitan invoice bulanan dan rekap honor |

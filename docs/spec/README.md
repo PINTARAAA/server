@@ -14,7 +14,8 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Pendaftaran siswa | [`04-student-registration.md`](./04-student-registration.md) | Implemented | Fase 2 |
 | Profil tutor | [`05-tutor-profile.md`](./05-tutor-profile.md) | Implemented | Fase 3 |
 | Pencocokan & tawaran tutor | [`06-tutor-matching.md`](./06-tutor-matching.md) | Implemented | Fase 4 |
-| Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Planned | Fase 5 |
+| Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Implemented | Fase 5 |
+| Tagihan bulanan, invoice & honor tutor | [`08-billing.md`](./08-billing.md) | Implemented | Fase 5 |
 
 Arti status:
 

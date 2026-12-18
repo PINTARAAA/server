@@ -38,6 +38,7 @@ import {
   educationLevels,
   educationLevelTariffs,
   grades,
+  invoiceItems,
   lessonScheduleSlotSubjects,
   lessonScheduleSlots,
   lessonSchedules,
@@ -47,6 +48,7 @@ import {
   studentRegistrations,
   students,
   subjects,
+  tutorPayoutItems,
   users,
 } from '../../../infrastructure/database/schema/index.js';
 import { STORAGE, type StorageService } from '../../../infrastructure/storage/storage.interface.js';
@@ -581,6 +583,24 @@ export class LessonSessionsService {
 
       if (context.session.status === dto.status) {
         return;
+      }
+
+      const [[billedItem], [paidOutItem]] = await Promise.all([
+        tx
+          .select({ id: invoiceItems.id })
+          .from(invoiceItems)
+          .where(eq(invoiceItems.sessionId, id))
+          .limit(1),
+        tx
+          .select({ id: tutorPayoutItems.id })
+          .from(tutorPayoutItems)
+          .where(eq(tutorPayoutItems.sessionId, id))
+          .limit(1),
+      ]);
+      if (billedItem || paidOutItem) {
+        throw new ConflictException(
+          'Sesi sudah ditagihkan dan tidak dapat dikoreksi',
+        );
       }
 
       const now = new Date();

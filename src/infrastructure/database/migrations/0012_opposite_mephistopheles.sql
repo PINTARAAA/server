@@ -1,0 +1,3 @@
+ALTER TABLE "tutor_payouts" ADD COLUMN "payout_run_id" uuid NOT NULL;--> statement-breakpoint
+ALTER TABLE "tutor_payouts" ADD CONSTRAINT "tutor_payouts_payout_run_id_payout_runs_id_fk" FOREIGN KEY ("payout_run_id") REFERENCES "public"."payout_runs"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "tutor_payouts" ADD CONSTRAINT "tutor_payouts_payout_run_id_tutor_id_unique" UNIQUE("payout_run_id","tutor_id");

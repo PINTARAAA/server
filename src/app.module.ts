@@ -9,6 +9,7 @@ import { RolesGuard } from './common/guards/roles.guard.js';
 import { DatabaseModule } from './infrastructure/database/index.js';
 import { MailModule } from './infrastructure/mail/mail.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { BillingModule } from './modules/billing/billing.module.js';
 import { LessonSessionsModule } from './modules/lesson-sessions/lesson-sessions.module.js';
 import { MasterDataModule } from './modules/master-data/master-data.module.js';
 import { MatchingModule } from './modules/matching/matching.module.js';
@@ -29,6 +30,7 @@ import { UsersModule } from './modules/users/users.module.js';
     TutorsModule,
     MatchingModule,
     LessonSessionsModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [

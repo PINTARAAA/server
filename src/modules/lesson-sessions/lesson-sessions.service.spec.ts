@@ -702,7 +702,7 @@ describe('LessonSessionsService', () => {
       parentVerifiedAt: null,
     });
     const { service, txUpdate } = buildService({
-      txSelectResults: [contextRows({ session: completedSession })],
+      txSelectResults: [contextRows({ session: completedSession }), [], []],
       selectResults: [contextRows({ session: absentSession }), subjectRows],
     });
 
@@ -734,12 +734,60 @@ describe('LessonSessionsService', () => {
       parentVerifiedAt: null,
     });
     const { service, txUpdate } = buildService({
-      txSelectResults: [contextRows({ session: pendingSession })],
+      txSelectResults: [contextRows({ session: pendingSession }), [], []],
     });
 
     await expect(
       service.updateAttendance(adminUser, 'session-1', { status: 'COMPLETED' }),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects attendance correction when session is already billed', async () => {
+    const completedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [
+        contextRows({ session: completedSession }),
+        [{ id: 'invoice-item-1' }],
+        [],
+      ],
+    });
+
+    await expect(
+      service.updateAttendance(adminUser, 'session-1', { status: 'ABSENT' }),
+    ).rejects.toThrow('Sesi sudah ditagihkan dan tidak dapat dikoreksi');
+    expect(txUpdate.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects attendance correction when session is already paid out to tutor', async () => {
+    const completedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const { service, txUpdate } = buildService({
+      txSelectResults: [
+        contextRows({ session: completedSession }),
+        [],
+        [{ id: 'payout-item-1' }],
+      ],
+    });
+
+    await expect(
+      service.updateAttendance(adminUser, 'session-1', { status: 'ABSENT' }),
+    ).rejects.toThrow('Sesi sudah ditagihkan dan tidak dapat dikoreksi');
     expect(txUpdate.update).not.toHaveBeenCalled();
   });
 

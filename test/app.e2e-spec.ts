@@ -70,15 +70,31 @@ describe('AppController (e2e)', () => {
         expect(res.body.paths['/offers/{id}'].get).toBeDefined();
         expect(res.body.paths['/offers/{id}/accept'].post).toBeDefined();
         expect(res.body.paths['/offers/{id}/reject'].post).toBeDefined();
-        expect(res.body.paths['/assignments/{assignmentId}/sessions'].post).toBeDefined();
+        expect(res.body.paths['/schedule-slots/{scheduleSlotId}/attendance'].post).toBeDefined();
         expect(res.body.paths['/assignments/{assignmentId}/schedule'].get).toBeDefined();
         expect(res.body.paths['/sessions'].get).toBeDefined();
         expect(res.body.paths['/sessions/{id}'].get).toBeDefined();
-        expect(res.body.paths['/sessions/{id}/schedule'].patch).toBeDefined();
+        expect(res.body.paths['/sessions/{id}/verify'].post).toBeDefined();
         expect(res.body.paths['/sessions/{id}/attendance'].patch).toBeDefined();
         expect(res.body.paths['/reports/student-billing'].get).toBeDefined();
         expect(res.body.paths['/reports/tutor-honor'].get).toBeDefined();
         expect(res.body.paths['/reports/my-billing'].get).toBeDefined();
+        expect(res.body.paths['/billing/preview'].get).toBeDefined();
+        expect(res.body.paths['/billing/runs'].get).toBeDefined();
+        expect(res.body.paths['/billing/runs'].post).toBeDefined();
+        expect(res.body.paths['/payout-runs'].get).toBeDefined();
+        expect(res.body.paths['/payout-runs'].post).toBeDefined();
+        expect(res.body.paths['/payout-runs/preview'].get).toBeDefined();
+        expect(res.body.paths['/invoices'].get).toBeDefined();
+        expect(res.body.paths['/invoices/my'].get).toBeDefined();
+        expect(res.body.paths['/invoices/my/{id}'].get).toBeDefined();
+        expect(res.body.paths['/invoices/{id}'].get).toBeDefined();
+        expect(res.body.paths['/invoices/{id}/pay'].post).toBeDefined();
+        expect(res.body.paths['/tutor-payouts'].get).toBeDefined();
+        expect(res.body.paths['/tutor-payouts/my'].get).toBeDefined();
+        expect(res.body.paths['/tutor-payouts/my/{id}'].get).toBeDefined();
+        expect(res.body.paths['/tutor-payouts/{id}'].get).toBeDefined();
+        expect(res.body.paths['/tutor-payouts/{id}/pay'].post).toBeDefined();
       });
   });
 
@@ -121,6 +137,24 @@ describe('AppController (e2e)', () => {
 
   it('protects report endpoints with authentication', () => {
     return request(app.getHttpServer()).get('/reports/student-billing').expect(401);
+  });
+
+  it('protects billing endpoints with authentication', () => {
+    return request(app.getHttpServer())
+      .get('/billing/preview?period=2026-01')
+      .expect(401);
+  });
+
+  it('protects payout run endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/payout-runs').expect(401);
+  });
+
+  it('protects invoice endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/invoices').expect(401);
+  });
+
+  it('protects tutor payout endpoints with authentication', () => {
+    return request(app.getHttpServer()).get('/tutor-payouts').expect(401);
   });
 
   it('serves Scalar reference at /docs', () => {

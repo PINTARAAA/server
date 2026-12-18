@@ -26,9 +26,18 @@ export const lessonSessionStatusEnum = pgEnum('lesson_session_status', [
   'CANCELLED',
 ]);
 
+export const invoiceStatusEnum = pgEnum('invoice_status', ['ISSUED', 'PAID']);
+
+export const tutorPayoutStatusEnum = pgEnum('tutor_payout_status', [
+  'ISSUED',
+  'PAID',
+]);
+
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type UserStatus = (typeof userStatusEnum.enumValues)[number];
 export type StudentGender = (typeof studentGenderEnum.enumValues)[number];
 export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[number];
 export type OfferStatus = (typeof offerStatusEnum.enumValues)[number];
 export type LessonSessionStatus = (typeof lessonSessionStatusEnum.enumValues)[number];
+export type InvoiceStatus = (typeof invoiceStatusEnum.enumValues)[number];
+export type TutorPayoutStatus = (typeof tutorPayoutStatusEnum.enumValues)[number];

@@ -8,3 +8,4 @@ export * from './tutor-profile.js';
 export * from './tutor-matching.js';
 export * from './lesson-sessions.js';
 export * from './lesson-schedules.js';
+export * from './billing.js';
