@@ -124,15 +124,17 @@ function buildService(config: {
     return chain;
   });
   const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) => cb(tx));
-  const mailService = { sendTutorOffer: vi.fn(async () => undefined) };
+  const notificationsService = {
+    notify: vi.fn(async () => ({ created: 1, failed: false })),
+  };
   const service = new OffersService(
     {
       select: dbSelect,
       transaction,
     } as unknown as DrizzleDB,
-    mailService as never,
+    notificationsService as never,
   );
-  return { service, insertCalls, transaction, mailService };
+  return { service, insertCalls, transaction, notificationsService };
 }
 
 function detailResults(offer: Record<string, unknown> = offerRow) {
@@ -173,7 +175,7 @@ function detailResults(offer: Record<string, unknown> = offerRow) {
 
 describe('OffersService', () => {
   it('creates an offer per slot', async () => {
-    const { service, insertCalls, mailService } = buildService({
+    const { service, insertCalls, notificationsService } = buildService({
       txSelectResults: [
         [{ id: 'reg-1', status: 'VERIFIED' }],
         [{ id: 'slot-1' }],
@@ -204,14 +206,33 @@ describe('OffersService', () => {
       endTime: '16:30',
       subjects: [{ id: 'subject-1', name: 'Matematika' }],
     });
-    expect(mailService.sendTutorOffer).toHaveBeenCalledWith(
-      'tutor@example.com',
+    expect(notificationsService.notify).toHaveBeenCalledWith(
       expect.objectContaining({
+        type: 'TUTOR_OFFER',
+        entityType: 'TUTOR_OFFER',
+        entityId: 'offer-1',
+        linkPath: '/dashboard/offers/offer-1',
+        recipients: [
+          {
+            userId: 'tutor-1',
+            name: 'Tutor A',
+            email: 'tutor@example.com',
+          },
+        ],
+      }),
+    );
+    const offerNotifyInput = notificationsService.notify.mock.calls[0]?.[0] as {
+      sendEmail: (recipient: { userId: string; name: string; email?: string | null }) => unknown;
+      recipients: Array<{ userId: string; name: string; email?: string | null }>;
+    };
+    expect(offerNotifyInput.sendEmail(offerNotifyInput.recipients[0]!)).toEqual({
+      template: 'tutor-offer',
+      data: expect.objectContaining({
         recipientName: 'Tutor A',
         studentName: 'Budi',
         linkPath: '/dashboard/offers/offer-1',
       }),
-    );
+    });
   });
 
   it('rejects duplicate slot offers and active slots', async () => {

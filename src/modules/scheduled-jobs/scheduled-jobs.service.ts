@@ -4,6 +4,7 @@ import type { DbExecutor } from '../../common/database/db-executor.js';
 import { DRIZZLE, PG_POOL } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import { LessonRequestExpiryService } from '../lesson-requests/services/lesson-request-expiry.service.js';
+import { NotificationOutboxDispatcher } from '../notifications/services/notification-outbox.dispatcher.js';
 import { InvoiceRemindersService } from './invoice-reminders.service.js';
 import { LessonRequestRemindersService } from './lesson-request-reminders.service.js';
 import { REMINDERS_CONFIG, type RemindersConfig } from './reminders.config.js';
@@ -29,6 +30,7 @@ export class ScheduledJobsService {
     private readonly expiryService: LessonRequestExpiryService,
     private readonly requestRemindersService: LessonRequestRemindersService,
     private readonly invoiceRemindersService: InvoiceRemindersService,
+    private readonly outboxDispatcher: NotificationOutboxDispatcher,
   ) {}
 
   async runAll(): Promise<void> {
@@ -66,6 +68,10 @@ export class ScheduledJobsService {
         {
           name: 'pengingat invoice',
           run: (tx) => this.invoiceRemindersService.createReminders(tx),
+        },
+        {
+          name: 'pengiriman notifikasi',
+          run: (tx) => this.outboxDispatcher.dispatch(tx),
         },
       ];
 

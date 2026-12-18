@@ -8,6 +8,11 @@ import { renderLessonRequestNotification } from './lesson-request-notification.j
 import { renderPasswordReset } from './password-reset.js';
 import { renderTutorOffer } from './tutor-offer.js';
 import { renderSessionAttendanceVerification } from './session-attendance-verification.js';
+import { renderLessonRequestReminder } from './lesson-request-reminder.js';
+import {
+  renderInvoiceDueSoon,
+  renderInvoiceOverdue,
+} from './invoice-reminder.js';
 
 export function renderMailTemplate<K extends MailTemplateName>(
   name: K,
@@ -27,6 +32,18 @@ export function renderMailTemplate<K extends MailTemplateName>(
     case 'session-attendance-verification':
       return renderSessionAttendanceVerification(
         data as MailTemplatePayloadMap['session-attendance-verification'],
+      );
+    case 'lesson-request-reminder':
+      return renderLessonRequestReminder(
+        data as MailTemplatePayloadMap['lesson-request-reminder'],
+      );
+    case 'invoice-due-soon':
+      return renderInvoiceDueSoon(
+        data as MailTemplatePayloadMap['invoice-due-soon'],
+      );
+    case 'invoice-overdue':
+      return renderInvoiceOverdue(
+        data as MailTemplatePayloadMap['invoice-overdue'],
       );
     default: {
       const exhaustive: never = name;

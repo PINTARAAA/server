@@ -4,7 +4,6 @@ import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import type { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
-import { MailService } from '../../../infrastructure/mail/mail.service.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   billingRuns,
@@ -24,6 +23,8 @@ import {
   loadInvoiceableSummary,
   loadPeriodSessionStatusCounts,
 } from '../billing-sessions.js';
+import { buildInvoiceIssuedContent } from '../../notifications/notification-content.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import {
   buildInvoicePreview,
   formatInvoiceNumber,
@@ -40,7 +41,7 @@ function toIso(value: Date | string): string {
 export class BillingService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
-    private readonly mailService: MailService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async getPreview(period: string): Promise<BillingPreviewResponseDto> {
@@ -111,6 +112,7 @@ export class BillingService {
       let invoiceCount = 0;
       let totalBilled = 0;
       const pendingNotifications: Array<{
+        parentId: string;
         parentEmail: string | null;
         recipientName: string;
         invoiceId: string;
@@ -158,6 +160,7 @@ export class BillingService {
         invoiceCount += 1;
         totalBilled += group.total;
         pendingNotifications.push({
+          parentId: group.parentId,
           parentEmail: group.parentEmail,
           recipientName: group.parentName,
           invoiceId: invoice.id,
@@ -186,17 +189,54 @@ export class BillingService {
     });
 
     await Promise.all(
-      notifications.map((notification) =>
-        this.mailService.sendInvoiceIssued(notification.parentEmail, {
-          recipientName: notification.recipientName,
+      notifications.map((notification) => {
+        const linkPath = `/dashboard/invoices/${notification.invoiceId}`;
+        const content = buildInvoiceIssuedContent({
           invoiceNumber: notification.invoiceNumber,
           period: range.period,
           total: notification.total,
           dueDate: notification.dueDate,
           sessionCount: notification.sessionCount,
-          linkPath: `/dashboard/invoices/${notification.invoiceId}`,
-        }),
-      ),
+          linkPath,
+        });
+        return this.notificationsService.notify({
+          type: 'INVOICE_ISSUED',
+          title: content.title,
+          body: content.body,
+          linkPath: content.linkPath,
+          entityType: 'INVOICE',
+          entityId: notification.invoiceId,
+          payload: {
+            invoiceNumber: notification.invoiceNumber,
+            period: range.period,
+            total: notification.total,
+            dueDate: notification.dueDate,
+            sessionCount: notification.sessionCount,
+            linkPath,
+          },
+          recipients: [
+            {
+              userId: notification.parentId,
+              name: notification.recipientName,
+              email: notification.parentEmail,
+            },
+          ],
+          dedupeKey: (recipientId) =>
+            `invoice-issued:${notification.invoiceId}:${recipientId}`,
+          sendEmail: (recipient) => ({
+            template: 'invoice-issued',
+            data: {
+              recipientName: recipient.name,
+              invoiceNumber: notification.invoiceNumber,
+              period: range.period,
+              total: notification.total,
+              dueDate: notification.dueDate,
+              sessionCount: notification.sessionCount,
+              linkPath,
+            },
+          }),
+        });
+      }),
     );
 
     return result;

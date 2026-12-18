@@ -42,6 +42,12 @@ function buildService(overrides: { enabled?: boolean } = {}) {
       return 3;
     }),
   };
+  const outboxDispatcher = {
+    dispatch: vi.fn(async () => {
+      order.push('dispatch');
+      return 4;
+    }),
+  };
   const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) =>
     cb(tx),
   );
@@ -53,6 +59,7 @@ function buildService(overrides: { enabled?: boolean } = {}) {
     expiry as never,
     requestReminders as never,
     invoiceReminders as never,
+    outboxDispatcher as never,
   );
   return {
     service,
@@ -62,6 +69,7 @@ function buildService(overrides: { enabled?: boolean } = {}) {
     expiry,
     requestReminders,
     invoiceReminders,
+    outboxDispatcher,
   };
 }
 
@@ -98,19 +106,27 @@ describe('ScheduledJobsService', () => {
     });
   });
 
-  it('runs expiry, request reminders, then invoice reminders in separate transactions', async () => {
+  it('runs expiry, reminder detection, then notification dispatch in separate transactions', async () => {
     const lock = { client: lockClient as never, acquired: true };
     vi.mocked(acquireSchedulerLock).mockResolvedValue(lock);
-    const { service, order, transaction, expiry, requestReminders, invoiceReminders } =
-      buildService();
+    const {
+      service,
+      order,
+      transaction,
+      expiry,
+      requestReminders,
+      invoiceReminders,
+      outboxDispatcher,
+    } = buildService();
 
     await service.runAll();
 
-    expect(order).toEqual(['expiry', 'request', 'invoice']);
-    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(order).toEqual(['expiry', 'request', 'invoice', 'dispatch']);
+    expect(transaction).toHaveBeenCalledTimes(4);
     expect(expiry.expireStalePending).toHaveBeenCalledWith({ tx: true });
     expect(requestReminders.createReminders).toHaveBeenCalledWith({ tx: true });
     expect(invoiceReminders.createReminders).toHaveBeenCalledWith({ tx: true });
+    expect(outboxDispatcher.dispatch).toHaveBeenCalledWith({ tx: true });
     expect(releaseSchedulerLock).toHaveBeenCalledWith(lock);
   });
 
@@ -127,7 +143,7 @@ describe('ScheduledJobsService', () => {
 
     await service.runAll();
 
-    expect(order).toEqual(['expiry', 'request', 'invoice']);
+    expect(order).toEqual(['expiry', 'request', 'invoice', 'dispatch']);
     expect(invoiceReminders.createReminders).toHaveBeenCalled();
     expect(releaseSchedulerLock).toHaveBeenCalled();
   });

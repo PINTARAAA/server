@@ -52,7 +52,8 @@ import {
   tutorPayoutItems,
   users,
 } from '../../../infrastructure/database/schema/index.js';
-import { MailService } from '../../../infrastructure/mail/mail.service.js';
+import { buildAttendanceVerificationContent } from '../../notifications/notification-content.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { STORAGE, type StorageService } from '../../../infrastructure/storage/storage.interface.js';
 import type { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
 import type { SubmitAttendanceDto } from '../dto/submit-attendance.dto.js';
@@ -123,7 +124,7 @@ export class LessonSessionsService {
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage: StorageService,
     private readonly effectiveScheduleService: EffectiveScheduleService,
-    private readonly mailService: MailService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async submitAttendance(
@@ -164,6 +165,7 @@ export class LessonSessionsService {
         slotActive: lessonScheduleSlots.isActive,
         scheduleActive: lessonSchedules.isActive,
         studentLevelId: educationLevels.id,
+        parentId: parentUsers.id,
         parentName: parentUsers.name,
         parentEmail: parentUsers.email,
       })
@@ -308,15 +310,38 @@ export class LessonSessionsService {
     const detail = await this.loadDetail(sessionId);
 
     if (user.role === 'TUTOR' && isPresent) {
-      await this.mailService.sendSessionAttendanceVerification(slot.parentEmail, {
-        recipientName: slot.parentName,
+      const linkPath = `/dashboard/sessions/${detail.id}`;
+      const attendanceData = {
         studentName: detail.studentName,
         tutorName: detail.tutorName,
         sessionDate: detail.sessionDate,
         startTime: detail.startTime,
         endTime: detail.endTime ?? effectiveSchedule.endTime,
         subjectNames: subjectRows.map((subject) => subject.name),
-        linkPath: `/dashboard/sessions/${detail.id}`,
+        linkPath,
+      };
+      const content = buildAttendanceVerificationContent(attendanceData);
+      await this.notificationsService.notify({
+        type: 'SESSION_ATTENDANCE_VERIFICATION',
+        title: content.title,
+        body: content.body,
+        linkPath: content.linkPath,
+        entityType: 'LESSON_SESSION',
+        entityId: detail.id,
+        payload: attendanceData,
+        recipients: [
+          {
+            userId: slot.parentId,
+            name: slot.parentName,
+            email: slot.parentEmail,
+          },
+        ],
+        dedupeKey: (recipientId) =>
+          `session-attendance-verification:${detail.id}:${recipientId}`,
+        sendEmail: (recipient) => ({
+          template: 'session-attendance-verification',
+          data: { ...attendanceData, recipientName: recipient.name },
+        }),
       });
     }
 

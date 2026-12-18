@@ -202,7 +202,7 @@ export class LessonRequestsService {
           throw new ConflictException('Gagal membuat permohonan');
         }
 
-        await this.activityLogsService.write(tx, {
+        const activityAnchor3 = await this.activityLogsService.write(tx, {
           actorId: user.id,
           actorRole: user.role as 'ADMIN' | 'TUTOR' | 'PARENT',
           action: 'REQUEST_CREATED',
@@ -224,6 +224,7 @@ export class LessonRequestsService {
           context,
           terms,
           note: dto.reason?.trim() || null,
+          anchor: activityAnchor3,
         };
 
         return created.id;
@@ -337,7 +338,7 @@ export class LessonRequestsService {
         throw new ConflictException('Permohonan sudah tidak dapat diubah');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor2 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: user.role as 'ADMIN' | 'TUTOR' | 'PARENT',
         action: 'REQUEST_COUNTER_OFFERED',
@@ -363,6 +364,7 @@ export class LessonRequestsService {
         context,
         terms,
         note: dto.note || null,
+        anchor: activityAnchor2,
       };
     });
 
@@ -437,7 +439,7 @@ export class LessonRequestsService {
         throw new ConflictException('Permohonan sudah tidak berstatus pending');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor1 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: user.role as 'ADMIN' | 'TUTOR' | 'PARENT',
         action: 'REQUEST_CANCELLED',
@@ -459,6 +461,7 @@ export class LessonRequestsService {
         context,
         terms: mapRequestTerms(request),
         note: dto.note?.trim() || null,
+        anchor: activityAnchor1,
       };
     });
 

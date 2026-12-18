@@ -93,6 +93,42 @@ describe('mail templates', () => {
     expect(result.text).toContain('Verifikasi sesi: https://app.test/dashboard/sessions/session-1');
   });
 
+  it('renders lesson request reminder with schedule and link', () => {
+    const result = renderMailTemplate('lesson-request-reminder', {
+      recipientName: 'Tutor A',
+      requestType: 'LEAVE',
+      studentName: 'Budi',
+      tutorName: 'Tutor A',
+      dayOfWeek: 3,
+      startTime: '16:00:00',
+      endTime: '17:30:00',
+      link: 'https://app.test/dashboard/lesson-requests/req-1',
+    });
+
+    expect(result.subject).toContain('menunggu respons');
+    expect(result.html).toContain('16:00–17:30');
+    expect(result.text).toContain('https://app.test/dashboard/lesson-requests/req-1');
+  });
+
+  it('renders due soon and overdue invoice reminders', () => {
+    const data = {
+      recipientName: 'Ibu Ani',
+      invoiceNumber: 'INV/202603/0001',
+      period: '2026-03',
+      total: 350000,
+      dueDate: '2026-03-31',
+      sessionCount: 10,
+      link: 'https://app.test/dashboard/invoices/invoice-1',
+    };
+    const dueSoon = renderMailTemplate('invoice-due-soon', data);
+    const overdue = renderMailTemplate('invoice-overdue', data);
+
+    expect(dueSoon.subject).toContain('mendekati jatuh tempo');
+    expect(dueSoon.html).toContain('350.000');
+    expect(overdue.subject).toContain('lewat jatuh tempo');
+    expect(overdue.html).toContain('31 Maret 2026');
+  });
+
   it('renders brand, dashboard-token colors, and contact footer in all templates', () => {
     const result = renderMailTemplate('invoice-issued', {
       recipientName: 'Ibu Ani',

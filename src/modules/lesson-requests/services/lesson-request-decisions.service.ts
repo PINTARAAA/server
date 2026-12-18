@@ -146,7 +146,7 @@ export class LessonRequestDecisionsService {
         throw new ConflictException('Permohonan sudah tidak berstatus pending');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor4 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: user.role as 'ADMIN' | 'TUTOR' | 'PARENT',
         action: 'REQUEST_ACCEPTED',
@@ -168,6 +168,7 @@ export class LessonRequestDecisionsService {
         context,
         terms,
         note,
+        anchor: activityAnchor4,
       };
 
       if (request.type === 'LEAVE_CHANGE') {
@@ -429,7 +430,7 @@ export class LessonRequestDecisionsService {
         throw new ConflictException('Permohonan sudah tidak berstatus pending');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor3 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: user.role as 'ADMIN' | 'TUTOR' | 'PARENT',
         action,
@@ -461,6 +462,7 @@ export class LessonRequestDecisionsService {
         context,
         terms: mapRequestTerms(request),
         note,
+        anchor: activityAnchor3,
       };
     });
 
@@ -551,7 +553,7 @@ export class LessonRequestDecisionsService {
         throw new ConflictException('Permohonan sudah tidak berstatus pending');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor2 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: 'ADMIN',
         action: 'REQUEST_ADMIN_APPROVED',
@@ -573,6 +575,7 @@ export class LessonRequestDecisionsService {
         context,
         terms,
         note,
+        anchor: activityAnchor2,
       };
 
       if (terminationResult.created) {
@@ -751,7 +754,7 @@ export class LessonRequestDecisionsService {
         throw new ConflictException('Permohonan sudah tidak dapat dicabut');
       }
 
-      await this.activityLogsService.write(tx, {
+      const activityAnchor1 = await this.activityLogsService.write(tx, {
         actorId: user.id,
         actorRole: 'ADMIN',
         action: 'REQUEST_REVOKED',
@@ -777,6 +780,7 @@ export class LessonRequestDecisionsService {
         context,
         terms: mapRequestTerms(request),
         note,
+        anchor: activityAnchor1,
       };
     });
 

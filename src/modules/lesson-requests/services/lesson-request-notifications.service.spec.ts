@@ -35,16 +35,33 @@ function build(dbSelectResult: unknown[] = []) {
       Promise.resolve(dbSelectResult).then(resolve, reject),
   });
   const db = { select: vi.fn(() => chain) } as unknown as DrizzleDB;
-  const mailService = {
-    sendLessonRequestNotification: vi.fn(async () => undefined),
+  const notificationsService = {
+    notify: vi.fn(async () => ({ created: 1, failed: false })),
   };
-  const service = new LessonRequestNotificationsService(db, mailService as never);
-  return { service, mailService };
+  const service = new LessonRequestNotificationsService(
+    db,
+    notificationsService as never,
+  );
+  return { service, notificationsService };
 }
+
+type NotifyInput = {
+  type: string;
+  title: string;
+  body: string;
+  linkPath: string;
+  recipients: Array<{ userId: string; name: string; email?: string | null }>;
+  dedupeKey: (recipientId: string) => string;
+  sendEmail: (recipient: {
+    userId: string;
+    name: string;
+    email?: string | null;
+  }) => unknown;
+};
 
 describe('LessonRequestNotificationsService', () => {
   it('notifies the other party when a parent acts', async () => {
-    const { service, mailService } = build();
+    const { service, notificationsService } = build();
 
     await service.notify({
       event: 'REQUEST_CREATED',
@@ -54,22 +71,40 @@ describe('LessonRequestNotificationsService', () => {
       type: 'LEAVE',
       context,
       note: 'Cuti keluarga',
+      anchor: 'activity-1',
     });
 
-    expect(mailService.sendLessonRequestNotification).toHaveBeenCalledTimes(1);
-    expect(mailService.sendLessonRequestNotification).toHaveBeenCalledWith(
-      'tutor@example.com',
-      expect.objectContaining({
+    expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input).toMatchObject({
+      type: 'LESSON_REQUEST_CREATED',
+      entityType: 'LESSON_REQUEST',
+      entityId: 'req-1',
+      linkPath: '/dashboard/lesson-requests/req-1',
+      recipients: [
+        {
+          userId: 'tutor-1',
+          name: 'Tutor A',
+          email: 'tutor@example.com',
+        },
+      ],
+    });
+    expect(input.dedupeKey('tutor-1')).toBe(
+      'lesson-request:req-1:REQUEST_CREATED:activity-1:tutor-1',
+    );
+    expect(input.sendEmail(input.recipients[0]!)).toEqual({
+      template: 'lesson-request-notification',
+      data: expect.objectContaining({
         recipientName: 'Tutor A',
         actorName: 'Ibu Budi',
         event: 'REQUEST_CREATED',
         linkPath: '/dashboard/lesson-requests/req-1',
       }),
-    );
+    });
   });
 
   it('notifies both parties for admin decisions', async () => {
-    const { service, mailService } = build();
+    const { service, notificationsService } = build();
 
     await service.notify({
       event: 'REQUEST_ADMIN_APPROVED',
@@ -80,21 +115,20 @@ describe('LessonRequestNotificationsService', () => {
       context,
     });
 
-    expect(mailService.sendLessonRequestNotification).toHaveBeenCalledTimes(2);
-    const recipients = mailService.sendLessonRequestNotification.mock.calls.map(
-      (call) => call[0],
-    );
-    expect(recipients).toEqual([
-      'parent@example.com',
-      'tutor@example.com',
+    expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input.type).toBe('LESSON_REQUEST_ADMIN_APPROVED');
+    expect(input.recipients.map((recipient) => recipient.userId)).toEqual([
+      'parent-1',
+      'tutor-1',
     ]);
   });
 
-  it('notifies all active admins for termination requests', async () => {
-    const { service, mailService } = build([
-      { email: 'admin1@example.com' },
-      { email: 'admin2@example.com' },
-      { email: null },
+  it('notifies all active admins for termination requests, keeping accounts without email', async () => {
+    const { service, notificationsService } = build([
+      { id: 'admin-1', name: 'Admin 1', email: 'admin1@example.com' },
+      { id: 'admin-2', name: 'Admin 2', email: 'admin2@example.com' },
+      { id: 'admin-3', name: 'Admin 3', email: null },
     ]);
 
     await service.notify({
@@ -106,14 +140,17 @@ describe('LessonRequestNotificationsService', () => {
       context,
     });
 
-    expect(mailService.sendLessonRequestNotification).toHaveBeenCalledTimes(2);
-    expect(
-      mailService.sendLessonRequestNotification.mock.calls.map((call) => call[0]),
-    ).toEqual(['admin1@example.com', 'admin2@example.com']);
+    expect(notificationsService.notify).toHaveBeenCalledTimes(1);
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input.recipients).toEqual([
+      { userId: 'admin-1', name: 'Admin 1', email: 'admin1@example.com' },
+      { userId: 'admin-2', name: 'Admin 2', email: 'admin2@example.com' },
+      { userId: 'admin-3', name: 'Admin 3', email: null },
+    ]);
   });
 
   it('uses the proposed schedule when present', async () => {
-    const { service, mailService } = build();
+    const { service, notificationsService } = build();
 
     await service.notify({
       event: 'REQUEST_COUNTER_OFFERED',
@@ -129,13 +166,14 @@ describe('LessonRequestNotificationsService', () => {
       },
     });
 
-    expect(mailService.sendLessonRequestNotification).toHaveBeenCalledWith(
-      'tutor@example.com',
-      expect.objectContaining({
+    const input = notificationsService.notify.mock.calls[0]?.[0] as NotifyInput;
+    expect(input.sendEmail(input.recipients[0]!)).toEqual({
+      template: 'lesson-request-notification',
+      data: expect.objectContaining({
         dayOfWeek: 5,
         startTime: '17:00',
         endTime: '18:30',
       }),
-    );
+    });
   });
 });

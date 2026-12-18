@@ -134,6 +134,13 @@
       "when": 1797600407622,
       "tag": "0018_student_level_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797603597446,
+      "tag": "0019_next_paibok",
+      "breakpoints": true
     }
   ]
 }

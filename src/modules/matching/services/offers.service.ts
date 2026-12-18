@@ -13,7 +13,6 @@ import { buildSearchCondition } from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
-import { MailService } from '../../../infrastructure/mail/mail.service.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
@@ -37,6 +36,8 @@ import type {
   OfferSummaryDto,
   TutorOfferDetailDto,
 } from '../dto/offer-response.dto.js';
+import { buildTutorOfferContent } from '../../notifications/notification-content.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { normalizeTime, slotsOverlap } from '../matching.util.js';
 
 const parentUsers = alias(users, 'parent_users');
@@ -66,7 +67,7 @@ interface OfferContext {
 export class OffersService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
-    private readonly mailService: MailService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async findAll(
@@ -322,8 +323,8 @@ export class OffersService {
     });
 
     const { detail, tutorEmail } = await this.loadDetail(createdId);
-    await this.mailService.sendTutorOffer(tutorEmail, {
-      recipientName: detail.tutorName,
+    const linkPath = `/dashboard/offers/${detail.id}`;
+    const offerData = {
       studentName: detail.student.name,
       gradeName: detail.student.gradeName,
       levelName: detail.student.levelName,
@@ -331,7 +332,29 @@ export class OffersService {
       startTime: detail.scheduleSlot.startTime,
       endTime: detail.scheduleSlot.endTime,
       subjectNames: detail.scheduleSlot.subjects.map((subject) => subject.name),
-      linkPath: `/dashboard/offers/${detail.id}`,
+      linkPath,
+    };
+    const content = buildTutorOfferContent(offerData);
+    await this.notificationsService.notify({
+      type: 'TUTOR_OFFER',
+      title: content.title,
+      body: content.body,
+      linkPath: content.linkPath,
+      entityType: 'TUTOR_OFFER',
+      entityId: detail.id,
+      payload: offerData,
+      recipients: [
+        {
+          userId: detail.tutorId,
+          name: detail.tutorName,
+          email: tutorEmail,
+        },
+      ],
+      dedupeKey: (recipientId) => `tutor-offer:${detail.id}:${recipientId}`,
+      sendEmail: (recipient) => ({
+        template: 'tutor-offer',
+        data: { ...offerData, recipientName: recipient.name },
+      }),
     });
     return detail;
   }

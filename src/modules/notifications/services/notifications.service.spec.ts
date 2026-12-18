@@ -1,0 +1,266 @@
+import { NotFoundException } from '@nestjs/common';
+import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
+import { NotificationsService } from './notifications.service.js';
+
+function createChain(result: unknown) {
+  const chain: any = {};
+  for (const method of [
+    'from',
+    'where',
+    'orderBy',
+    'limit',
+    'offset',
+    'values',
+    'onConflictDoNothing',
+    'returning',
+    'set',
+  ]) {
+    chain[method] = vi.fn(() => chain);
+  }
+  Object.defineProperty(chain, 'then', {
+    value: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
+      Promise.resolve(result).then(resolve, reject),
+  });
+  return chain;
+}
+
+function build(options: {
+  insertResult?: unknown;
+  selectResults?: unknown[];
+  updateResults?: unknown[];
+} = {}) {
+  const insertChain = createChain(options.insertResult ?? []);
+  const selectChains = (options.selectResults ?? []).map((result) => createChain(result));
+  const updateChains = (options.updateResults ?? []).map((result) => createChain(result));
+  let selectIndex = 0;
+  let updateIndex = 0;
+  const db = {
+    insert: vi.fn(() => insertChain),
+    select: vi.fn(() => {
+      const chain = selectChains[selectIndex];
+      selectIndex += 1;
+      if (!chain) throw new Error('Unexpected select');
+      return chain;
+    }),
+    update: vi.fn(() => {
+      const chain = updateChains[updateIndex];
+      updateIndex += 1;
+      if (!chain) throw new Error('Unexpected update');
+      return chain;
+    }),
+  } as unknown as DrizzleDB;
+  const mailService = { sendRequest: vi.fn(async () => undefined) };
+  const service = new NotificationsService(db, mailService as never);
+  return { service, db, mailService, insertChain, updateChains, selectChains };
+}
+
+describe('NotificationsService', () => {
+  it('creates in-app notifications and sends email only to recipients with email', async () => {
+    const { service, mailService, insertChain, updateChains } = build({
+      insertResult: [
+        { id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' },
+        { id: 'notif-2', recipientId: 'user-2', dedupeKey: 'key-2' },
+      ],
+      updateResults: [undefined, undefined],
+    });
+
+    const result = await service.notify({
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      linkPath: '/dashboard/offers/offer-1',
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      recipients: [
+        { userId: 'user-1', name: 'Tutor A', email: 'tutor@example.com' },
+        { userId: 'user-2', name: 'Tutor B', email: null },
+      ],
+      dedupeKey: (userId) => `key-${userId}`,
+      sendEmail: (recipient) => ({
+        template: 'tutor-offer',
+        data: {
+          recipientName: recipient.name,
+          studentName: 'Budi',
+          gradeName: 'Kelas 7',
+          levelName: 'SMP',
+          dayOfWeek: 1,
+          startTime: '15:00',
+          endTime: '16:30',
+          subjectNames: ['Matematika'],
+          linkPath: '/dashboard/offers/offer-1',
+        },
+      }),
+    });
+
+    expect(result).toEqual({ created: 2, failed: false });
+    expect(insertChain.values).toHaveBeenCalledWith([
+      expect.objectContaining({
+        recipientId: 'user-1',
+        dedupeKey: 'key-user-1',
+        title: 'Judul',
+        linkPath: '/dashboard/offers/offer-1',
+      }),
+      expect.objectContaining({
+        recipientId: 'user-2',
+        dedupeKey: 'key-user-2',
+      }),
+    ]);
+    expect(mailService.sendRequest).toHaveBeenCalledTimes(1);
+    expect(mailService.sendRequest).toHaveBeenCalledWith(
+      'tutor@example.com',
+      expect.objectContaining({ template: 'tutor-offer' }),
+    );
+    expect(updateChains[0]?.set).toHaveBeenCalledWith(
+      expect.objectContaining({ emailSentAt: expect.any(Date), emailError: null }),
+    );
+  });
+
+  it('does not resend email for duplicate notifications', async () => {
+    const { service, mailService } = build({ insertResult: [] });
+
+    const result = await service.notify({
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      recipients: [{ userId: 'user-1', name: 'Tutor', email: 'tutor@example.com' }],
+      dedupeKey: () => 'key-1',
+      sendEmail: () => ({
+        template: 'tutor-offer',
+        data: {
+          recipientName: 'Tutor',
+          studentName: 'Budi',
+          gradeName: 'Kelas 7',
+          levelName: 'SMP',
+          dayOfWeek: 1,
+          startTime: '15:00',
+          endTime: '16:30',
+          subjectNames: [],
+          linkPath: '/dashboard/offers/offer-1',
+        },
+      }),
+    });
+
+    expect(result).toEqual({ created: 0, failed: false });
+    expect(mailService.sendRequest).not.toHaveBeenCalled();
+  });
+
+  it('returns failed and skips email when insert fails', async () => {
+    const { service, mailService, insertChain } = build();
+    insertChain.values.mockImplementation(() => {
+      throw new Error('db down');
+    });
+
+    const result = await service.notify({
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      recipients: [{ userId: 'user-1', name: 'Tutor', email: 'tutor@example.com' }],
+      dedupeKey: () => 'key-1',
+      sendEmail: () => ({
+        template: 'tutor-offer',
+        data: {
+          recipientName: 'Tutor',
+          studentName: 'Budi',
+          gradeName: 'Kelas 7',
+          levelName: 'SMP',
+          dayOfWeek: 1,
+          startTime: '15:00',
+          endTime: '16:30',
+          subjectNames: [],
+          linkPath: '/dashboard/offers/offer-1',
+        },
+      }),
+    });
+
+    expect(result).toEqual({ created: 0, failed: true });
+    expect(mailService.sendRequest).not.toHaveBeenCalled();
+  });
+
+  it('lists notifications with unread count', async () => {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    const { service } = build({
+      selectResults: [
+        [
+          {
+            id: 'notif-1',
+            recipientId: 'user-1',
+            type: 'TUTOR_OFFER',
+            title: 'Judul',
+            body: 'Isi',
+            linkPath: '/dashboard/offers/offer-1',
+            entityType: 'TUTOR_OFFER',
+            entityId: 'offer-1',
+            dedupeKey: 'key-1',
+            payload: {},
+            readAt: null,
+            emailSentAt: null,
+            emailError: null,
+            createdAt: now,
+          },
+        ],
+        [{ value: 1 }],
+        [{ value: 1 }],
+      ],
+    });
+
+    const result = await service.findAll('user-1', { page: 1, limit: 20 });
+
+    expect(result).toMatchObject({
+      total: 1,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+      unreadCount: 1,
+      data: [
+        {
+          id: 'notif-1',
+          title: 'Judul',
+          readAt: null,
+          createdAt: now.toISOString(),
+        },
+      ],
+    });
+  });
+
+  it('marks a notification as read and enforces ownership', async () => {
+    const row = {
+      id: 'notif-1',
+      recipientId: 'user-1',
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      linkPath: null,
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      dedupeKey: 'key-1',
+      payload: {},
+      readAt: null,
+      emailSentAt: null,
+      emailError: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    const { service } = build({
+      selectResults: [[row]],
+      updateResults: [[{ ...row, readAt: new Date('2026-01-02T00:00:00.000Z') }]],
+    });
+
+    const result = await service.markRead('user-1', 'notif-1');
+
+    expect(result.readAt).toBe('2026-01-02T00:00:00.000Z');
+
+    const missing = build({ selectResults: [[]] });
+    await expect(missing.service.markRead('other', 'notif-1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('marks all unread notifications as read', async () => {
+    const { service } = build({ updateResults: [[{ id: 'a' }, { id: 'b' }]] });
+
+    await expect(service.markAllRead('user-1')).resolves.toBe(2);
+  });
+});

@@ -77,12 +77,36 @@ export interface SessionAttendanceVerificationMailData {
   link: string;
 }
 
+export interface LessonRequestReminderMailData {
+  recipientName: string;
+  requestType: LessonRequestType;
+  studentName: string;
+  tutorName: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  link: string;
+}
+
+export interface InvoiceReminderMailData {
+  recipientName: string;
+  invoiceNumber: string;
+  period: string;
+  total: number;
+  dueDate: string;
+  sessionCount: number;
+  link: string;
+}
+
 export interface MailTemplatePayloadMap {
   'password-reset': PasswordResetMailData;
   'lesson-request-notification': LessonRequestMailData;
   'tutor-offer': TutorOfferMailData;
   'invoice-issued': InvoiceIssuedMailData;
   'session-attendance-verification': SessionAttendanceVerificationMailData;
+  'lesson-request-reminder': LessonRequestReminderMailData;
+  'invoice-due-soon': InvoiceReminderMailData;
+  'invoice-overdue': InvoiceReminderMailData;
 }
 
 export type MailTemplateName = keyof MailTemplatePayloadMap;
@@ -105,3 +129,29 @@ export type SessionAttendanceVerificationMailInput = Omit<
 > & {
   linkPath: string;
 };
+
+export type LessonRequestReminderMailInput = Omit<
+  LessonRequestReminderMailData,
+  'link'
+> & {
+  linkPath: string;
+};
+
+export type InvoiceReminderMailInput = Omit<
+  InvoiceReminderMailData,
+  'link'
+> & {
+  linkPath: string;
+};
+
+export type MailRequest =
+  | { template: 'lesson-request-notification'; data: LessonRequestMailInput }
+  | { template: 'tutor-offer'; data: TutorOfferMailInput }
+  | { template: 'invoice-issued'; data: InvoiceIssuedMailInput }
+  | {
+      template: 'session-attendance-verification';
+      data: SessionAttendanceVerificationMailInput;
+    }
+  | { template: 'lesson-request-reminder'; data: LessonRequestReminderMailInput }
+  | { template: 'invoice-due-soon'; data: InvoiceReminderMailInput }
+  | { template: 'invoice-overdue'; data: InvoiceReminderMailInput };

@@ -2,7 +2,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type InvoiceIssuedMailInput,
+  type InvoiceReminderMailInput,
   type LessonRequestMailInput,
+  type LessonRequestReminderMailInput,
+  type MailRequest,
   type MailTemplateName,
   type MailTemplatePayloadMap,
   type SessionAttendanceVerificationMailInput,
@@ -83,6 +86,65 @@ export class MailService {
       ...rest,
       link: this.resolveLink(linkPath),
     });
+  }
+
+  async sendLessonRequestReminder(
+    email: string | null | undefined,
+    data: LessonRequestReminderMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'lesson-request-reminder', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
+  async sendInvoiceDueSoon(
+    email: string | null | undefined,
+    data: InvoiceReminderMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'invoice-due-soon', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
+  async sendInvoiceOverdue(
+    email: string | null | undefined,
+    data: InvoiceReminderMailInput,
+  ): Promise<void> {
+    const { linkPath, ...rest } = data;
+    await this.sendTemplate(email, 'invoice-overdue', {
+      ...rest,
+      link: this.resolveLink(linkPath),
+    });
+  }
+
+  async sendRequest(
+    email: string | null | undefined,
+    request: MailRequest,
+  ): Promise<void> {
+    switch (request.template) {
+      case 'lesson-request-notification':
+        return this.sendLessonRequestNotification(email, request.data);
+      case 'tutor-offer':
+        return this.sendTutorOffer(email, request.data);
+      case 'invoice-issued':
+        return this.sendInvoiceIssued(email, request.data);
+      case 'session-attendance-verification':
+        return this.sendSessionAttendanceVerification(email, request.data);
+      case 'lesson-request-reminder':
+        return this.sendLessonRequestReminder(email, request.data);
+      case 'invoice-due-soon':
+        return this.sendInvoiceDueSoon(email, request.data);
+      case 'invoice-overdue':
+        return this.sendInvoiceOverdue(email, request.data);
+      default: {
+        const exhaustive: never = request;
+        return exhaustive;
+      }
+    }
   }
 
   private async sendTemplate<K extends MailTemplateName>(
