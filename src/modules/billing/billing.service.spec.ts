@@ -23,6 +23,7 @@ const sessionRows = [
     studentName: 'Budi',
     parentId: 'parent-1',
     parentName: 'Ibu Ani',
+    parentEmail: 'ibu.ani@example.com',
     tutorId: 'tutor-1',
     tutorName: 'Tutor Satu',
   },
@@ -36,6 +37,7 @@ const sessionRows = [
     studentName: 'Budi',
     parentId: 'parent-1',
     parentName: 'Ibu Ani',
+    parentEmail: 'ibu.ani@example.com',
     tutorId: 'tutor-1',
     tutorName: 'Tutor Satu',
   },
@@ -49,6 +51,7 @@ const sessionRows = [
     studentName: 'Dewi',
     parentId: 'parent-2',
     parentName: 'Bapak Budi',
+    parentEmail: 'bapak.budi@example.com',
     tutorId: 'tutor-2',
     tutorName: 'Tutor Dua',
   },
@@ -148,8 +151,12 @@ function buildService(config: {
     callback(tx),
   );
   const db = { select: dbSelect.select, transaction };
-  const service = new BillingService(db as unknown as DrizzleDB);
-  return { service, dbSelect, txSelect, txInsert, transaction, execute };
+  const mailService = { sendInvoiceIssued: vi.fn(async () => undefined) };
+  const service = new BillingService(
+    db as unknown as DrizzleDB,
+    mailService as never,
+  );
+  return { service, dbSelect, txSelect, txInsert, transaction, execute, mailService };
 }
 
 describe('BillingService', () => {
@@ -211,7 +218,7 @@ describe('BillingService', () => {
   it('issues parent invoices only, using month-end due date by default and continued numbering', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'));
-    const { service, txInsert, execute } = buildService({
+    const { service, txInsert, execute, mailService } = buildService({
       txSelectResults: [sessionRows, [], subjectRows, [{ total: 1 }]],
       txInsertResults: [
         [{ id: 'run-1' }],
@@ -235,6 +242,15 @@ describe('BillingService', () => {
       invoiceCount: 2,
       totalBilled: 110000,
     });
+    expect(mailService.sendInvoiceIssued).toHaveBeenCalledTimes(2);
+    expect(mailService.sendInvoiceIssued).toHaveBeenCalledWith(
+      'bapak.budi@example.com',
+      expect.objectContaining({
+        recipientName: 'Bapak Budi',
+        invoiceNumber: 'INV/202601/0002',
+        total: 35000,
+      }),
+    );
 
     const calls = txInsert.calls;
     expect(calls).toHaveLength(5);

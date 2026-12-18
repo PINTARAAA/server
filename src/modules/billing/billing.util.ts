@@ -27,6 +27,7 @@ export interface UnbilledSessionSnapshot {
   studentName: string;
   parentId: string;
   parentName: string;
+  parentEmail: string | null;
   tutorId: string;
   tutorName: string;
   subjectNames: string[];
@@ -35,6 +36,7 @@ export interface UnbilledSessionSnapshot {
 export interface ParentSessionGroup {
   parentId: string;
   parentName: string;
+  parentEmail: string | null;
   total: number;
   sessions: UnbilledSessionSnapshot[];
 }
@@ -81,6 +83,7 @@ export function groupSessionsByParent(
       group = {
         parentId: session.parentId,
         parentName: session.parentName,
+        parentEmail: session.parentEmail ?? null,
         total: 0,
         sessions: [],
       };

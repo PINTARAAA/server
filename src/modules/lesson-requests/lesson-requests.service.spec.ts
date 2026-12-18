@@ -190,11 +190,13 @@ function buildService(options?: {
     write: vi.fn(async () => 'log-1'),
     findForRequest: vi.fn(async () => []),
   };
+  const notificationsService = { notify: vi.fn(async () => undefined) };
   const service = new LessonRequestsService(
     db,
     contextService as never,
     validationService as never,
     activityLogsService as never,
+    notificationsService as never,
   );
   vi.spyOn(service, 'findOne').mockResolvedValue({ id: 'req-1' } as never);
   vi.spyOn(service, 'expireStalePending').mockResolvedValue(undefined);
@@ -208,6 +210,7 @@ function buildService(options?: {
     contextService,
     validationService,
     activityLogsService,
+    notificationsService,
   };
 }
 
@@ -218,6 +221,7 @@ describe('LessonRequestsService', () => {
       insertCalls,
       validationService,
       activityLogsService,
+      notificationsService,
     } = buildService();
 
     await service.create(parentUser, {
@@ -253,6 +257,13 @@ describe('LessonRequestsService', () => {
         action: 'REQUEST_CREATED',
         requestId: 'req-1',
         metadata: expect.objectContaining({ warnings: [] }),
+      }),
+    );
+    expect(notificationsService.notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'REQUEST_CREATED',
+        audience: 'OTHER_PARTY',
+        requestId: 'req-1',
       }),
     );
   });
@@ -401,6 +412,7 @@ describe('LessonRequestsService', () => {
       {} as never,
       {} as never,
       activityLogsService as never,
+      {} as never,
     );
 
     await service.expireStalePending(tx as never, {});

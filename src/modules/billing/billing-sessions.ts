@@ -47,6 +47,7 @@ async function loadSessions(
       studentName: students.name,
       parentId: students.parentId,
       parentName: parentUsers.name,
+      parentEmail: parentUsers.email,
       tutorId: studentAssignments.tutorId,
       tutorName: tutorUsers.name,
     })
@@ -92,6 +93,7 @@ async function loadSessions(
     studentName: row.studentName,
     parentId: row.parentId,
     parentName: row.parentName,
+    parentEmail: row.parentEmail ?? null,
     tutorId: row.tutorId,
     tutorName: row.tutorName,
     subjectNames: subjectMap.get(row.sessionId) ?? [],

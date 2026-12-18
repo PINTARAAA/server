@@ -1,0 +1,75 @@
+import type { ConfigService } from '@nestjs/config';
+import { MailService } from './mail.service.js';
+import type { MailTransport } from './transport/mail-transport.interface.js';
+
+function createConfig(): ConfigService {
+  return {
+    get: vi.fn((key: string) => {
+      if (key === 'FRONTEND_ORIGIN') return 'https://app.test';
+      return undefined;
+    }),
+  } as unknown as ConfigService;
+}
+
+describe('MailService', () => {
+  it('renders and sends password reset email', async () => {
+    const send = vi.fn(async () => undefined);
+    const transport: MailTransport = { send };
+    const service = new MailService(transport, createConfig());
+
+    await service.sendPasswordReset('user@example.com', 'https://app.test/reset?token=abc', 'Budi');
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'user@example.com',
+        subject: 'Reset password akun LBB Jelajah Ilmu',
+      }),
+    );
+    const sent = send.mock.calls[0]?.[0];
+    expect(sent?.html).toContain('Budi');
+    expect(sent?.html).toContain('https://app.test/reset?token=abc');
+  });
+
+  it('prefixes relative dashboard link paths with FRONTEND_ORIGIN', async () => {
+    const send = vi.fn(async () => undefined);
+    const transport: MailTransport = { send };
+    const service = new MailService(transport, createConfig());
+
+    await service.sendInvoiceIssued('parent@example.com', {
+      recipientName: 'Ibu Ani',
+      invoiceNumber: 'INV/202601/0001',
+      period: '2026-01',
+      total: 35000,
+      dueDate: '2026-01-31',
+      sessionCount: 1,
+      linkPath: '/dashboard/invoices/inv-1',
+    });
+
+    const sent = send.mock.calls[0]?.[0];
+    expect(sent?.html).toContain('https://app.test/dashboard/invoices/inv-1');
+  });
+
+  it('skips sending when email is empty', async () => {
+    const send = vi.fn(async () => undefined);
+    const transport: MailTransport = { send };
+    const service = new MailService(transport, createConfig());
+
+    await service.sendPasswordReset(null, 'https://app.test/reset');
+    await service.sendPasswordReset('   ', 'https://app.test/reset');
+
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('swallows transport failures', async () => {
+    const transport: MailTransport = {
+      send: vi.fn(async () => {
+        throw new Error('SMTP down');
+      }),
+    };
+    const service = new MailService(transport, createConfig());
+
+    await expect(
+      service.sendPasswordReset('user@example.com', 'https://app.test/reset'),
+    ).resolves.toBeUndefined();
+  });
+});

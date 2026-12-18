@@ -189,11 +189,11 @@ Catatan: access token berlaku selama masih ada minimal satu sesi aktif dalam fam
      - Tandai semua token reset milik user yang belum dipakai sebagai `used_at = now`.
      - Buat token opaque baru, simpan hash-nya, `expires_at = now + 1 jam`.
      - Bangun link `${FRONTEND_ORIGIN}/reset-password?token=<token>` (default origin `http://localhost:5173`).
-     - Panggil `MailService.sendPasswordReset(email, link)`.
+     - Panggil `MailService.sendPasswordReset(email, link, user.name)`.
   3. Selalu mengembalikan response generik yang sama, baik email ada maupun tidak.
 - Response `200`: `{ "message": "Jika email terdaftar, tautan reset password sudah dikirim" }`.
 - Error: `400` validasi; `429`.
-- Catatan implementasi: `MailService` saat ini masih stub yang mencatat link ke log (belum mengirim email nyata).
+- Catatan implementasi: email dikirim melalui infrastruktur mail (lihat SPEC 10). Kegagalan pengiriman hanya dicatat dan tidak mengubah response generik.
 
 ### `POST /auth/reset-password`
 

@@ -1,0 +1,16 @@
+export const mailTheme = {
+  background: '#ffffff',
+  foreground: '#0a0a0a',
+  card: '#ffffff',
+  primary: '#1447e6',
+  primaryForeground: '#eff6ff',
+  secondary: '#f4f4f5',
+  secondaryForeground: '#18181b',
+  muted: '#f5f5f5',
+  mutedForeground: '#737373',
+  accent: '#f5f5f5',
+  accentForeground: '#171717',
+  destructive: '#e7000b',
+  border: '#e5e5e5',
+  sidebar: '#fafafa',
+} as const;

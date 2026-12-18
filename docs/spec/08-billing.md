@@ -15,7 +15,7 @@
 - Run susulan pada periode yang sama diperbolehkan; setiap run hanya memproses sesi yang belum diproses.
 - Jatuh tempo invoice default = hari terakhir bulan saat invoice diterbitkan; Admin dapat mengisi `dueDate` lain saat penerbitan. Setelah invoice terbit, due date tidak dapat diubah.
 - Pembayaran hanya dicatat oleh **Admin** dengan menandai invoice/rekap honor sebagai `PAID`. Pembayaran mandiri Wali Murid dan payment gateway di luar ruang lingkup.
-- Pengiriman invoice/honor bersifat **in-app**: Wali Murid melihat invoice di endpoint `invoices/my`, Tutor melihat rekap honor di endpoint `tutor-payouts/my`. Tidak ada pengiriman email pada tahap ini.
+- Invoice tersedia in-app melalui `invoices/my`; saat billing run menerbitkan invoice, email notifikasi dikirim ke Wali Murid yang memiliki alamat email. Rekap honor tetap in-app melalui `tutor-payouts/my` tanpa email.
 - Sesi yang sudah masuk invoice **atau** sudah masuk payout terkunci dari koreksi absensi Admin.
 
 ## 2. Data Model

@@ -232,7 +232,7 @@ export class AuthService {
 
       const frontendOrigin = this.configService.get<string>('FRONTEND_ORIGIN') ?? 'http://localhost:5173';
       const resetLink = `${frontendOrigin}/reset-password?token=${token}`;
-      await this.mailService.sendPasswordReset(email, resetLink);
+      await this.mailService.sendPasswordReset(email, resetLink, user.name);
     }
 
     return { message: 'Jika email terdaftar, tautan reset password sudah dikirim' };

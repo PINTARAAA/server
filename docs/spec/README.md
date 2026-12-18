@@ -17,6 +17,7 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Sesi les, absensi, tagihan & honor | [`07-lesson-sessions.md`](./07-lesson-sessions.md) | Implemented | Fase 5 |
 | Tagihan bulanan, invoice & honor tutor | [`08-billing.md`](./08-billing.md) | Implemented | Fase 5 |
 | Permohonan perubahan jadwal, cuti, berhenti les & activity log | [`09-permohonan.md`](./09-permohonan.md) | Implemented | Fase 6 |
+| Infrastruktur email & template | [`10-mail.md`](./10-mail.md) | Implemented | Lintas fase |
 
 Arti status:
 
@@ -46,7 +47,7 @@ src/
       schema/                 # definisi tabel Drizzle (satu file per domain)
       migrations/             # hasil drizzle-kit generate
       seed.ts                 # seed admin awal
-    mail/                     # layanan email
+    mail/                     # transport, layanan email, dan templates/
     docs/                     # setup Swagger/Scalar
   modules/
     <module>/                 # controller, service, module, dto/
@@ -120,9 +121,18 @@ Aturan:
 | `JWT_SECRET` | Ya | — | Secret JWT access token |
 | `JWT_ACCESS_TTL_SECONDS` | Tidak | `900` | Masa berlaku access token (detik) |
 | `REFRESH_TTL_DAYS` | Tidak | `14` | Masa berlaku refresh token (hari) |
-| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link reset password; boleh dipisah koma |
+| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link email; boleh dipisah koma |
 | `PORT` | Tidak | `3000` | Port server |
 | `ENABLE_API_DOCS` | Tidak | aktif di luar production | `true`/`false` untuk dokumentasi API |
+| `MAIL_DRIVER` | Tidak | `log` | `smtp` untuk pengiriman nyata; `log` hanya mencatat metadata email |
+| `SMTP_HOST` | Ya jika `smtp` | — | Host SMTP; untuk Resend: `smtp.resend.com` |
+| `SMTP_PORT` | Tidak | `587` | Port SMTP; untuk Resend umumnya `465` |
+| `SMTP_SECURE` | Tidak | `true` jika port `465` | `true` untuk TLS langsung, `false` untuk STARTTLS |
+| `SMTP_USER` | Tidak | — | Username SMTP; untuk Resend: `resend` |
+| `SMTP_PASSWORD` | Tidak | — | Password SMTP; untuk Resend: API key |
+| `MAIL_FROM_NAME` | Tidak | `Pintara` | Nama pengirim |
+| `MAIL_FROM_EMAIL` | Ya jika `smtp` | — | Alamat pengirim pada domain yang terverifikasi di Resend |
+| `MAIL_REPLY_TO` | Tidak | — | Alamat reply-to opsional |
 | `ADMIN_NAME` | Seed | `Admin` | Nama admin awal |
 | `ADMIN_EMAIL` | Seed* | — | Email admin awal |
 | `ADMIN_PHONE` | Seed* | — | Telepon admin awal |

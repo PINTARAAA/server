@@ -23,6 +23,7 @@ function snapshot(
     studentName: overrides.studentName ?? 'Budi',
     parentId: overrides.parentId ?? 'parent-1',
     parentName: overrides.parentName ?? 'Ibu Ani',
+    parentEmail: overrides.parentEmail ?? 'parent@example.com',
     tutorId: overrides.tutorId ?? 'tutor-1',
     tutorName: overrides.tutorName ?? 'Tutor Satu',
     subjectNames: overrides.subjectNames ?? ['Matematika'],

@@ -1,0 +1,88 @@
+export type LessonRequestType =
+  | 'SCHEDULE_CHANGE'
+  | 'LEAVE'
+  | 'LEAVE_CHANGE'
+  | 'TERMINATION';
+
+export type LessonRequestNotificationEvent =
+  | 'REQUEST_CREATED'
+  | 'REQUEST_COUNTER_OFFERED'
+  | 'REQUEST_ACCEPTED'
+  | 'REQUEST_REJECTED'
+  | 'REQUEST_CANCELLED'
+  | 'REQUEST_ADMIN_APPROVED'
+  | 'REQUEST_ADMIN_REJECTED'
+  | 'REQUEST_REVOKED';
+
+export interface RenderedMail {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+export interface OutgoingMail extends RenderedMail {
+  to: string;
+}
+
+export interface PasswordResetMailData {
+  recipientName?: string | null;
+  resetLink: string;
+  expiresInMinutes: number;
+}
+
+export interface LessonRequestMailData {
+  recipientName: string;
+  event: LessonRequestNotificationEvent;
+  actorName: string;
+  requestType: LessonRequestType;
+  studentName: string;
+  tutorName: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  note?: string | null;
+  link: string;
+}
+
+export interface TutorOfferMailData {
+  recipientName: string;
+  studentName: string;
+  gradeName: string;
+  levelName: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  subjectNames: string[];
+  link: string;
+}
+
+export interface InvoiceIssuedMailData {
+  recipientName: string;
+  invoiceNumber: string;
+  period: string;
+  total: number;
+  dueDate: string;
+  sessionCount: number;
+  link: string;
+}
+
+export interface MailTemplatePayloadMap {
+  'password-reset': PasswordResetMailData;
+  'lesson-request-notification': LessonRequestMailData;
+  'tutor-offer': TutorOfferMailData;
+  'invoice-issued': InvoiceIssuedMailData;
+}
+
+export type MailTemplateName = keyof MailTemplatePayloadMap;
+
+export type LessonRequestMailInput = Omit<LessonRequestMailData, 'link'> & {
+  linkPath: string;
+};
+
+export type TutorOfferMailInput = Omit<TutorOfferMailData, 'link'> & {
+  linkPath: string;
+};
+
+export type InvoiceIssuedMailInput = Omit<InvoiceIssuedMailData, 'link'> & {
+  linkPath: string;
+};

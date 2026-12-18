@@ -24,7 +24,7 @@
    - Semua pengajuan, respons, negosiasi, penolakan, persetujuan, penerapan efek, pencabutan, perubahan cuti, dan efek ke modul lain dicatat sebagai activity log yang bersifat append-only.
 5. **Di luar ruang lingkup saat ini**
    - Perubahan mata pelajaran, penggantian tutor melalui permohonan, permohonan gabungan beberapa slot dalam satu request.
-   - Notifikasi email/push; informasi permohonan hanya tersedia in-app melalui endpoint daftar/detail/activity.
+   - Notifikasi push. Notifikasi email dikirim untuk aksi permohonan (lihat SPEC 10); permohonan yang kedaluwarsa secara lazy tidak mengirim email. Informasi lengkap tetap tersedia in-app melalui endpoint daftar/detail/activity.
    - Pemindahan sesi yang sudah tercatat; permohonan hanya memengaruhi tanggal yang belum memiliki sesi `PENDING_VERIFICATION`/`COMPLETED`.
    - Pembatalan `TERMINATION` yang sudah disetujui.
    - Perpanjangan cuti; cuti baru dapat dibuat sebagai `LEAVE` baru pada rentang berikutnya.

@@ -124,11 +124,15 @@ function buildService(config: {
     return chain;
   });
   const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) => cb(tx));
-  const service = new OffersService({
-    select: dbSelect,
-    transaction,
-  } as unknown as DrizzleDB);
-  return { service, insertCalls, transaction };
+  const mailService = { sendTutorOffer: vi.fn(async () => undefined) };
+  const service = new OffersService(
+    {
+      select: dbSelect,
+      transaction,
+    } as unknown as DrizzleDB,
+    mailService as never,
+  );
+  return { service, insertCalls, transaction, mailService };
 }
 
 function detailResults(offer: Record<string, unknown> = offerRow) {
@@ -153,7 +157,7 @@ function detailResults(offer: Record<string, unknown> = offerRow) {
         },
         grade: { id: 'grade-1', name: 'Kelas 7' },
         level: { id: 'level-1', name: 'SMP' },
-        tutor: { id: 'tutor-1', name: 'Tutor A' },
+        tutor: { id: 'tutor-1', name: 'Tutor A', email: 'tutor@example.com' },
         parent: {
           id: 'parent-1',
           name: 'Ibu Budi',
@@ -169,7 +173,7 @@ function detailResults(offer: Record<string, unknown> = offerRow) {
 
 describe('OffersService', () => {
   it('creates an offer per slot', async () => {
-    const { service, insertCalls } = buildService({
+    const { service, insertCalls, mailService } = buildService({
       txSelectResults: [
         [{ id: 'reg-1', status: 'VERIFIED' }],
         [{ id: 'slot-1' }],
@@ -200,6 +204,14 @@ describe('OffersService', () => {
       endTime: '16:30',
       subjects: [{ id: 'subject-1', name: 'Matematika' }],
     });
+    expect(mailService.sendTutorOffer).toHaveBeenCalledWith(
+      'tutor@example.com',
+      expect.objectContaining({
+        recipientName: 'Tutor A',
+        studentName: 'Budi',
+        linkPath: '/dashboard/offers/offer-1',
+      }),
+    );
   });
 
   it('rejects duplicate slot offers and active slots', async () => {

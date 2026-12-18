@@ -55,6 +55,10 @@ import {
 } from '../lesson-request.util.js';
 import { ActivityLogsService } from './activity-logs.service.js';
 import {
+  LessonRequestNotificationsService,
+  type NotifyLessonRequestParams,
+} from './lesson-request-notifications.service.js';
+import {
   LessonRequestContextService,
   type SlotContext,
 } from './lesson-request-context.service.js';
@@ -108,6 +112,7 @@ export class LessonRequestsService {
     private readonly contextService: LessonRequestContextService,
     private readonly validationService: LessonRequestValidationService,
     private readonly activityLogsService: ActivityLogsService,
+    private readonly notificationsService: LessonRequestNotificationsService,
   ) {}
 
   async expireStalePending(
@@ -253,6 +258,7 @@ export class LessonRequestsService {
     const today = todayUtcDateOnly();
 
     let createdId: string;
+    let notification: NotifyLessonRequestParams | undefined;
     try {
       createdId = await this.db.transaction(async (tx) => {
         await tx.execute(
@@ -321,6 +327,16 @@ export class LessonRequestsService {
           note: dto.reason?.trim() || null,
           metadata: { terms, warnings },
         });
+        notification = {
+          event: 'REQUEST_CREATED',
+          audience: dto.type === 'TERMINATION' ? 'ADMINS' : 'OTHER_PARTY',
+          actorId: user.id,
+          requestId: created.id,
+          type: dto.type,
+          context,
+          terms,
+          note: dto.reason?.trim() || null,
+        };
 
         return created.id;
       });
@@ -333,6 +349,9 @@ export class LessonRequestsService {
       throw error;
     }
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.findOne(user, createdId);
   }
 
@@ -342,6 +361,7 @@ export class LessonRequestsService {
     dto: CounterOfferDto,
   ): Promise<LessonRequestDetailDto> {
     const today = todayUtcDateOnly();
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const [initialRequest] = await tx
         .select()
@@ -446,8 +466,21 @@ export class LessonRequestsService {
           warnings,
         },
       });
+      notification = {
+        event: 'REQUEST_COUNTER_OFFERED',
+        audience: 'OTHER_PARTY',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms,
+        note: dto.note || null,
+      };
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.findOne(user, id);
   }
 
@@ -456,6 +489,7 @@ export class LessonRequestsService {
     id: string,
     dto: { note?: string },
   ): Promise<LessonRequestDetailDto> {
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const [initialRequest] = await tx
         .select()
@@ -528,8 +562,21 @@ export class LessonRequestsService {
         note: dto.note?.trim() || null,
         metadata: { previousStatus: request.status },
       });
+      notification = {
+        event: 'REQUEST_CANCELLED',
+        audience: request.type === 'TERMINATION' ? 'ADMINS' : 'OTHER_PARTY',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms: mapRequestTerms(request),
+        note: dto.note?.trim() || null,
+      };
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.findOne(user, id);
   }
 

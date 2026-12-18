@@ -26,6 +26,10 @@ import {
 } from '../lesson-request.util.js';
 import { ActivityLogsService } from './activity-logs.service.js';
 import {
+  LessonRequestNotificationsService,
+  type NotifyLessonRequestParams,
+} from './lesson-request-notifications.service.js';
+import {
   LessonRequestContextService,
   type SlotContext,
 } from './lesson-request-context.service.js';
@@ -45,6 +49,7 @@ export class LessonRequestDecisionsService {
     private readonly validationService: LessonRequestValidationService,
     private readonly activityLogsService: ActivityLogsService,
     private readonly lessonRequestsService: LessonRequestsService,
+    private readonly notificationsService: LessonRequestNotificationsService,
   ) {}
 
   private async lockAndLoad(
@@ -88,6 +93,7 @@ export class LessonRequestDecisionsService {
     dto: { note?: string },
   ): Promise<LessonRequestDetailDto> {
     const today = todayUtcDateOnly();
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const { request, context } = await this.lockAndLoad(tx, id);
       if (request.status !== 'PENDING_RESPONSE') {
@@ -152,6 +158,16 @@ export class LessonRequestDecisionsService {
         note,
         metadata: { terms, warnings },
       });
+      notification = {
+        event: 'REQUEST_ACCEPTED',
+        audience: 'OTHER_PARTY',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms,
+        note,
+      };
 
       if (request.type === 'LEAVE_CHANGE') {
         await this.applyLeaveChange(tx, user, request, terms, context, note, now);
@@ -167,6 +183,9 @@ export class LessonRequestDecisionsService {
       }
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.lessonRequestsService.findOne(user, id);
   }
 
@@ -353,6 +372,7 @@ export class LessonRequestDecisionsService {
     if (!note) {
       throw new BadRequestException('note wajib diisi untuk penolakan');
     }
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const { request, context } = await this.lockAndLoad(tx, id);
       if (!isPendingStatus(request.status)) {
@@ -427,8 +447,25 @@ export class LessonRequestDecisionsService {
           terms: mapRequestTerms(request),
         },
       });
+      notification = {
+        event:
+          action === 'REQUEST_ADMIN_REJECTED'
+            ? 'REQUEST_ADMIN_REJECTED'
+            : 'REQUEST_REJECTED',
+        audience:
+          action === 'REQUEST_ADMIN_REJECTED' ? 'BOTH_PARTIES' : 'OTHER_PARTY',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms: mapRequestTerms(request),
+        note,
+      };
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.lessonRequestsService.findOne(user, id);
   }
 
@@ -441,6 +478,7 @@ export class LessonRequestDecisionsService {
       throw new ForbiddenException('Hanya Admin yang dapat menyetujui');
     }
     const today = todayUtcDateOnly();
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const { request, context } = await this.lockAndLoad(tx, id);
       if (request.type !== 'TERMINATION' || request.status !== 'PENDING_ADMIN') {
@@ -587,6 +625,16 @@ export class LessonRequestDecisionsService {
         note,
         metadata: { terms },
       });
+      notification = {
+        event: 'REQUEST_ADMIN_APPROVED',
+        audience: 'BOTH_PARTIES',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms,
+        note,
+      };
 
       await this.activityLogsService.write(tx, {
         actorId: user.id,
@@ -653,6 +701,9 @@ export class LessonRequestDecisionsService {
       }
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.lessonRequestsService.findOne(user, id);
   }
 
@@ -669,6 +720,7 @@ export class LessonRequestDecisionsService {
       throw new BadRequestException('note wajib diisi untuk pencabutan');
     }
     const today = todayUtcDateOnly();
+    let notification: NotifyLessonRequestParams | undefined;
     await this.db.transaction(async (tx) => {
       const { request, context } = await this.lockAndLoad(tx, id);
       if (
@@ -753,8 +805,21 @@ export class LessonRequestDecisionsService {
           terms: mapRequestTerms(request),
         },
       });
+      notification = {
+        event: 'REQUEST_REVOKED',
+        audience: 'BOTH_PARTIES',
+        actorId: user.id,
+        requestId: request.id,
+        type: request.type,
+        context,
+        terms: mapRequestTerms(request),
+        note,
+      };
     });
 
+    if (notification) {
+      await this.notificationsService.notify(notification);
+    }
     return this.lessonRequestsService.findOne(user, id);
   }
 }

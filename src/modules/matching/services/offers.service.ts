@@ -13,6 +13,7 @@ import { buildSearchCondition } from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import { MailService } from '../../../infrastructure/mail/mail.service.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
@@ -63,7 +64,10 @@ interface OfferContext {
 
 @Injectable()
 export class OffersService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly mailService: MailService,
+  ) {}
 
   async findAll(
     user: AuthUser,
@@ -317,7 +321,18 @@ export class OffersService {
       }
     });
 
-    const { detail } = await this.loadDetail(createdId);
+    const { detail, tutorEmail } = await this.loadDetail(createdId);
+    await this.mailService.sendTutorOffer(tutorEmail, {
+      recipientName: detail.tutorName,
+      studentName: detail.student.name,
+      gradeName: detail.student.gradeName,
+      levelName: detail.student.levelName,
+      dayOfWeek: detail.scheduleSlot.dayOfWeek,
+      startTime: detail.scheduleSlot.startTime,
+      endTime: detail.scheduleSlot.endTime,
+      subjectNames: detail.scheduleSlot.subjects.map((subject) => subject.name),
+      linkPath: `/dashboard/offers/${detail.id}`,
+    });
     return detail;
   }
 
@@ -656,7 +671,11 @@ export class OffersService {
 
   private async loadDetail(
     id: string,
-  ): Promise<{ offer: typeof tutorOffers.$inferSelect; detail: TutorOfferDetailDto }> {
+  ): Promise<{
+    offer: typeof tutorOffers.$inferSelect;
+    detail: TutorOfferDetailDto;
+    tutorEmail: string | null;
+  }> {
     const [contextRows, subjectRows, assignmentRows] = await Promise.all([
       this.db
         .select({
@@ -768,6 +787,6 @@ export class OffersService {
       },
     };
 
-    return { offer, detail };
+    return { offer, detail, tutorEmail: tutor.email ?? null };
   }
 }

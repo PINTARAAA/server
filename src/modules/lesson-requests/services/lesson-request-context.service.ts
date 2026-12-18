@@ -31,12 +31,14 @@ export interface SlotContext {
   acceptedOfferId: string;
   tutorId: string;
   tutorName: string;
+  tutorEmail?: string | null;
   tutorStatus: string;
   registrationStatus: string;
   studentId: string;
   studentName: string;
   studentParentId: string;
   parentName: string;
+  parentEmail?: string | null;
 }
 
 export interface PartyDto {
@@ -83,12 +85,14 @@ export class LessonRequestContextService {
         acceptedOfferId: lessonScheduleSlots.acceptedOfferId,
         tutorId: users.id,
         tutorName: users.name,
+        tutorEmail: users.email,
         tutorStatus: users.status,
         registrationStatus: studentRegistrations.status,
         studentId: students.id,
         studentName: students.name,
         studentParentId: students.parentId,
         parentName: parentUsers.name,
+        parentEmail: parentUsers.email,
       })
       .from(lessonScheduleSlots)
       .innerJoin(

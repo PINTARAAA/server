@@ -5,6 +5,7 @@ import { LessonRequestsController } from './controllers/lesson-requests.controll
 import { ActivityLogsService } from './services/activity-logs.service.js';
 import { LessonRequestContextService } from './services/lesson-request-context.service.js';
 import { LessonRequestDecisionsService } from './services/lesson-request-decisions.service.js';
+import { LessonRequestNotificationsService } from './services/lesson-request-notifications.service.js';
 import { LessonRequestValidationService } from './services/lesson-request-validation.service.js';
 import { LessonRequestsService } from './services/lesson-requests.service.js';
 
@@ -17,6 +18,7 @@ import { LessonRequestsService } from './services/lesson-requests.service.js';
     LessonRequestValidationService,
     LessonRequestsService,
     LessonRequestDecisionsService,
+    LessonRequestNotificationsService,
   ],
 })
 export class LessonRequestsModule {}

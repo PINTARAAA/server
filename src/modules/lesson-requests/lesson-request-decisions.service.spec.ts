@@ -227,12 +227,14 @@ function buildService(options: MockOptions) {
     expireStalePending: vi.fn(async () => undefined),
     findOne: vi.fn(async () => ({ id: 'req-1' })),
   };
+  const notificationsService = { notify: vi.fn(async () => undefined) };
   const service = new LessonRequestDecisionsService(
     db,
     contextService as never,
     validationService as never,
     activityLogsService as never,
     lessonRequestsService as never,
+    notificationsService as never,
   );
   return {
     service,
@@ -242,6 +244,7 @@ function buildService(options: MockOptions) {
     validationService,
     activityLogsService,
     lessonRequestsService,
+    notificationsService,
   };
 }
 

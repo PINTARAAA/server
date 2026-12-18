@@ -4,6 +4,7 @@ import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import type { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import { MailService } from '../../../infrastructure/mail/mail.service.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   billingRuns,
@@ -37,7 +38,10 @@ function toIso(value: Date | string): string {
 
 @Injectable()
 export class BillingService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly mailService: MailService,
+  ) {}
 
   async getPreview(period: string): Promise<BillingPreviewResponseDto> {
     const range = parsePeriod(period);
@@ -67,7 +71,7 @@ export class BillingService {
   ): Promise<BillingRunResponseDto> {
     const range = parsePeriod(dto.period);
 
-    return this.db.transaction(async (tx) => {
+    const { result, notifications } = await this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('billing-run'))`);
 
       const sessions = await loadInvoiceableSessions(tx);
@@ -106,14 +110,24 @@ export class BillingService {
 
       let invoiceCount = 0;
       let totalBilled = 0;
+      const pendingNotifications: Array<{
+        parentEmail: string | null;
+        recipientName: string;
+        invoiceId: string;
+        invoiceNumber: string;
+        total: number;
+        dueDate: string;
+        sessionCount: number;
+      }> = [];
       for (const group of groupSessionsByParent(sessions)) {
         sequence += 1;
+        const invoiceNumber = formatInvoiceNumber(range.period, sequence);
         const [invoice] = await tx
           .insert(invoices)
           .values({
             billingRunId: run.id,
             parentId: group.parentId,
-            invoiceNumber: formatInvoiceNumber(range.period, sequence),
+            invoiceNumber,
             period: range.period,
             periodStart: range.periodStart,
             periodEnd: range.periodEnd,
@@ -143,21 +157,49 @@ export class BillingService {
 
         invoiceCount += 1;
         totalBilled += group.total;
+        pendingNotifications.push({
+          parentEmail: group.parentEmail,
+          recipientName: group.parentName,
+          invoiceId: invoice.id,
+          invoiceNumber,
+          total: group.total,
+          dueDate,
+          sessionCount: group.sessions.length,
+        });
       }
 
       return {
-        id: run.id,
-        period: range.period,
-        periodStart: range.periodStart,
-        periodEnd: range.periodEnd,
-        generatedBy: user.id,
-        generatedAt: now.toISOString(),
-        dueDate,
-        sessionCount: sessions.length,
-        invoiceCount,
-        totalBilled,
+        result: {
+          id: run.id,
+          period: range.period,
+          periodStart: range.periodStart,
+          periodEnd: range.periodEnd,
+          generatedBy: user.id,
+          generatedAt: now.toISOString(),
+          dueDate,
+          sessionCount: sessions.length,
+          invoiceCount,
+          totalBilled,
+        },
+        notifications: pendingNotifications,
       };
     });
+
+    await Promise.all(
+      notifications.map((notification) =>
+        this.mailService.sendInvoiceIssued(notification.parentEmail, {
+          recipientName: notification.recipientName,
+          invoiceNumber: notification.invoiceNumber,
+          period: range.period,
+          total: notification.total,
+          dueDate: notification.dueDate,
+          sessionCount: notification.sessionCount,
+          linkPath: `/dashboard/invoices/${notification.invoiceId}`,
+        }),
+      ),
+    );
+
+    return result;
   }
 
   async listRuns(

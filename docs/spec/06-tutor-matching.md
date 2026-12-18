@@ -9,7 +9,7 @@
 - Setiap slot jadwal rutin mingguan pada pendaftaran siswa berstatus `VERIFIED` dicocokkan dan ditawarkan secara terpisah.
 - Menampilkan semua tutor aktif sebagai kandidat untuk sebuah slot, diurutkan berdasarkan kecocokan mapel slot, ketersediaan waktu pada hari/rentang jam slot, jarak, lalu nama.
 - Kriteria kecocokan (mapel, jenjang, ketersediaan waktu, dan jarak) menjadi dasar pengurutan dan informasi kecocokan, bukan filter wajib.
-- Admin memplot satu slot jadwal ke satu tutor dan mengirim tawaran untuk slot tersebut; tutor aktif mana pun boleh ditawari meskipun tidak memenuhi kriteria kecocokan.
+- Admin memplot satu slot jadwal ke satu tutor dan mengirim tawaran untuk slot tersebut; tutor aktif mana pun boleh ditawari meskipun tidak memenuhi kriteria kecocokan. Tawaran baru mengirim notifikasi email ke tutor bila alamat email tersedia.
 - Satu tawaran hanya berlaku untuk satu slot jadwal. Tawaran `PENDING` untuk slot berbeda pada pendaftaran yang sama diperbolehkan.
 - Tutor menerima atau menolak tawaran untuk slot tersebut.
 - Penerimaan tawaran mengaktifkan slot tersebut menjadi jadwal rutin milik penugasan siswa ↔ tutor.
