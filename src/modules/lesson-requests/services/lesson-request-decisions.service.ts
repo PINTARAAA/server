@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import type { DbExecutor } from '../../../common/database/db-executor.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
@@ -24,6 +24,7 @@ import {
   mapRequestTerms,
   todayUtcDateOnly,
 } from '../lesson-request.util.js';
+import { applyTerminationAdjustment } from '../termination-adjustment.util.js';
 import { ActivityLogsService } from './activity-logs.service.js';
 import {
   LessonRequestNotificationsService,
@@ -498,81 +499,19 @@ export class LessonRequestDecisionsService {
       const now = new Date();
       const note = dto.note?.trim() || null;
 
-      const [terminationAdjustment] = await tx
-        .insert(scheduleSlotAdjustments)
-        .values({
-          scheduleSlotId: request.scheduleSlotId,
-          requestId: request.id,
-          kind: 'TERMINATION',
-          status: 'ACTIVE',
-          effectiveFrom,
-          effectiveTo: null,
-          newDayOfWeek: null,
-          newStartTime: null,
-          newEndTime: null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning();
-      if (!terminationAdjustment) {
-        throw new ConflictException('Gagal membuat penyesuaian berhenti');
-      }
-
-      const otherAdjustments = await tx
-        .select()
-        .from(scheduleSlotAdjustments)
-        .where(
-          and(
-            eq(scheduleSlotAdjustments.scheduleSlotId, request.scheduleSlotId),
-            eq(scheduleSlotAdjustments.status, 'ACTIVE'),
-            ne(scheduleSlotAdjustments.id, terminationAdjustment.id),
-          ),
-        );
-
-      const cancelledRows: Array<{
-        before: ReturnType<typeof mapAdjustmentRow>;
-        after: ReturnType<typeof mapAdjustmentRow>;
-      }> = [];
-      const updatedRows: Array<{
-        before: ReturnType<typeof mapAdjustmentRow>;
-        after: ReturnType<typeof mapAdjustmentRow>;
-      }> = [];
-
-      for (const adjustment of otherAdjustments) {
-        const before = mapAdjustmentRow(adjustment);
-        if (adjustment.effectiveFrom >= effectiveFrom) {
-          const [updated] = await tx
-            .update(scheduleSlotAdjustments)
-            .set({
-              status: 'CANCELLED',
-              cancelledBy: user.id,
-              cancelledAt: now,
-              cancelReason:
-                note ?? 'Dibatalkan karena permohonan berhenti disetujui',
-              updatedAt: now,
-            })
-            .where(eq(scheduleSlotAdjustments.id, adjustment.id))
-            .returning();
-          if (updated) {
-            cancelledRows.push({ before, after: mapAdjustmentRow(updated) });
-          }
-        } else if (
-          adjustment.effectiveTo === null ||
-          adjustment.effectiveTo >= effectiveFrom
-        ) {
-          const [updated] = await tx
-            .update(scheduleSlotAdjustments)
-            .set({
-              effectiveTo: addDays(effectiveFrom, -1),
-              updatedAt: now,
-            })
-            .where(eq(scheduleSlotAdjustments.id, adjustment.id))
-            .returning();
-          if (updated) {
-            updatedRows.push({ before, after: mapAdjustmentRow(updated) });
-          }
-        }
-      }
+      const terminationResult = await applyTerminationAdjustment(tx, {
+        scheduleSlotId: request.scheduleSlotId,
+        effectiveFrom,
+        source: 'LESSON_REQUEST',
+        requestId: request.id,
+        userId: user.id,
+        now,
+        cancelReason:
+          note ?? 'Dibatalkan karena permohonan berhenti disetujui',
+      });
+      const terminationAdjustment = terminationResult.adjustment;
+      const cancelledRows = terminationResult.cancelled;
+      const updatedRows = terminationResult.trimmed;
 
       let supersededOfferId: string | null = null;
       if (request.requesterRole === 'TUTOR') {
@@ -636,21 +575,39 @@ export class LessonRequestDecisionsService {
         note,
       };
 
-      await this.activityLogsService.write(tx, {
-        actorId: user.id,
-        actorRole: 'ADMIN',
-        action: 'ADJUSTMENT_CREATED',
-        entityType: 'SCHEDULE_SLOT_ADJUSTMENT',
-        entityId: terminationAdjustment.id,
-        requestId: request.id,
-        studentId: context.studentId,
-        scheduleSlotId: context.scheduleSlotId,
-        summary: 'Penyesuaian berhenti les dibuat',
-        metadata: {
-          before: null,
-          after: mapAdjustmentRow(terminationAdjustment),
-        },
-      });
+      if (terminationResult.created) {
+        await this.activityLogsService.write(tx, {
+          actorId: user.id,
+          actorRole: 'ADMIN',
+          action: 'ADJUSTMENT_CREATED',
+          entityType: 'SCHEDULE_SLOT_ADJUSTMENT',
+          entityId: terminationAdjustment.id,
+          requestId: request.id,
+          studentId: context.studentId,
+          scheduleSlotId: context.scheduleSlotId,
+          summary: 'Penyesuaian berhenti les dibuat',
+          metadata: {
+            before: null,
+            after: mapAdjustmentRow(terminationAdjustment),
+          },
+        });
+      } else if (terminationResult.updated) {
+        await this.activityLogsService.write(tx, {
+          actorId: user.id,
+          actorRole: 'ADMIN',
+          action: 'ADJUSTMENT_UPDATED',
+          entityType: 'SCHEDULE_SLOT_ADJUSTMENT',
+          entityId: terminationAdjustment.id,
+          requestId: request.id,
+          studentId: context.studentId,
+          scheduleSlotId: context.scheduleSlotId,
+          summary: 'Penyesuaian berhenti les dimajukan',
+          metadata: {
+            before: mapAdjustmentRow(terminationResult.updated.before),
+            after: mapAdjustmentRow(terminationResult.updated.after),
+          },
+        });
+      }
 
       for (const item of cancelledRows) {
         await this.activityLogsService.write(tx, {
@@ -663,7 +620,10 @@ export class LessonRequestDecisionsService {
           studentId: context.studentId,
           scheduleSlotId: context.scheduleSlotId,
           summary: 'Penyesuaian jadwal dibatalkan karena berhenti les',
-          metadata: { before: item.before, after: item.after },
+          metadata: {
+            before: mapAdjustmentRow(item.before),
+            after: mapAdjustmentRow(item.after),
+          },
         });
       }
       for (const item of updatedRows) {
@@ -677,7 +637,10 @@ export class LessonRequestDecisionsService {
           studentId: context.studentId,
           scheduleSlotId: context.scheduleSlotId,
           summary: 'Penyesuaian jadwal dipangkas karena berhenti les',
-          metadata: { before: item.before, after: item.after },
+          metadata: {
+            before: mapAdjustmentRow(item.before),
+            after: mapAdjustmentRow(item.after),
+          },
         });
       }
 

@@ -75,6 +75,7 @@ const slotRow = {
   endTime: '16:30:00',
   slotActive: true,
   scheduleActive: true,
+  studentLevelId: 'level-1',
   parentName: 'Ibu Budi',
   parentEmail: 'parent@example.com',
 };
@@ -94,6 +95,7 @@ function sessionRow(overrides?: Record<string, unknown>) {
     id: 'session-1',
     assignmentId: 'assignment-1',
     scheduleSlotId: 'slot-1',
+    studentLevelId: 'level-1',
     sessionDate: '2026-01-10',
     startTime: '15:00:00',
     endTime: '16:30:00',
@@ -349,6 +351,7 @@ describe('LessonSessionsService', () => {
     expect(sessionInsert?.values).toMatchObject({
       assignmentId: 'assignment-1',
       scheduleSlotId: 'slot-1',
+      studentLevelId: 'level-1',
       sessionDate: '2026-01-10',
       startTime: '15:00',
       endTime: '16:30',
@@ -603,6 +606,47 @@ describe('LessonSessionsService', () => {
       pricePerSession: 35000,
       tutorFee: 25000,
       sessionDurationMinutes: 90,
+    });
+  });
+
+  it('verifies a pending session using the saved student level snapshot', async () => {
+    const completedSession = sessionRow({
+      status: 'COMPLETED',
+      parentVerifiedBy: 'parent-1',
+      parentVerifiedAt: now,
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
+      sessionDurationMinutes: 90,
+    });
+    const snapshotLevel = {
+      id: 'level-1',
+      code: 'SMP',
+      name: 'Sekolah Menengah Pertama',
+    };
+    const changedContext = contextRows();
+    changedContext[0] = {
+      ...changedContext[0]!,
+      student: { ...studentRow, gradeId: 'grade-10' },
+      level: snapshotLevel,
+    };
+    const { service, txUpdate } = buildService({
+      txSelectResults: [changedContext, [tariffRow]],
+      selectResults: [contextRows({ session: completedSession }), subjectRows],
+    });
+
+    const result = await service.verifySession(parentUser, 'session-1');
+    expect(result.status).toBe('COMPLETED');
+    expect(
+      txUpdate.calls.find(
+        (call) =>
+          call.table === lessonSessions &&
+          call.values?.status === 'COMPLETED',
+      )?.values,
+    ).toMatchObject({
+      tariffId: 'tariff-1',
+      pricePerSession: 35000,
+      tutorFee: 25000,
     });
   });
 

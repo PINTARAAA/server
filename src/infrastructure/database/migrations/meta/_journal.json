@@ -120,6 +120,20 @@
       "when": 1797598003519,
       "tag": "0016_tutor_last_education",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797600407621,
+      "tag": "0017_flippant_archangel",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797600407622,
+      "tag": "0018_student_level_snapshot",
+      "breakpoints": true
     }
   ]
 }

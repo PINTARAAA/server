@@ -58,7 +58,6 @@ export const studentRegistrations = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     studentId: uuid('student_id')
       .notNull()
-      .unique()
       .references(() => students.id, { onDelete: 'restrict' }),
     status: registrationStatusEnum('status').notNull().default('PENDING'),
     sessionsPerWeek: smallint('sessions_per_week').notNull(),
@@ -71,6 +70,7 @@ export const studentRegistrations = pgTable(
   },
   (table) => [
     index('student_registrations_status_idx').on(table.status),
+    index('student_registrations_student_id_idx').on(table.studentId),
     check(
       'student_registrations_sessions_per_week_check',
       sql`${table.sessionsPerWeek} >= 1 AND ${table.sessionsPerWeek} <= 7`,

@@ -163,6 +163,7 @@ export class LessonSessionsService {
         endTime: lessonScheduleSlots.endTime,
         slotActive: lessonScheduleSlots.isActive,
         scheduleActive: lessonSchedules.isActive,
+        studentLevelId: educationLevels.id,
         parentName: parentUsers.name,
         parentEmail: parentUsers.email,
       })
@@ -174,6 +175,8 @@ export class LessonSessionsService {
         eq(studentAssignments.registrationId, studentRegistrations.id),
       )
       .innerJoin(students, eq(studentRegistrations.studentId, students.id))
+      .innerJoin(grades, eq(students.gradeId, grades.id))
+      .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
       .innerJoin(parentUsers, eq(students.parentId, parentUsers.id))
       .where(eq(lessonScheduleSlots.id, scheduleSlotId))
       .limit(1);
@@ -265,6 +268,7 @@ export class LessonSessionsService {
           assignmentId: slot.assignmentId,
           scheduleSlotId,
           scheduleAdjustmentId: effectiveSchedule.adjustmentId,
+          studentLevelId: slot.studentLevelId,
           sessionDate: dto.sessionDate,
           startTime: effectiveSchedule.startTime,
           endTime: effectiveSchedule.endTime,
@@ -803,7 +807,10 @@ export class LessonSessionsService {
       )
       .innerJoin(students, eq(studentRegistrations.studentId, students.id))
       .innerJoin(grades, eq(students.gradeId, grades.id))
-      .innerJoin(educationLevels, eq(grades.levelId, educationLevels.id))
+      .innerJoin(
+        educationLevels,
+        eq(lessonSessions.studentLevelId, educationLevels.id),
+      )
       .innerJoin(users, eq(studentAssignments.tutorId, users.id))
       .where(eq(lessonSessions.id, id))
       .limit(1);

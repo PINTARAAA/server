@@ -10,18 +10,19 @@ Dokumen ini berisi alur bisnis dan aturan produk. Detail teknis implementasi tid
 
 | Aktor | Sebutan internal | Tugas utama |
 | --- | --- | --- |
-| Pengelola | `ADMIN` | Mengelola akun, memverifikasi pendaftaran siswa, mencocokkan dan menawarkan tutor, memutuskan permohonan berhenti les, mencabut perubahan yang belum berlaku, memantau operasional dan activity log |
+| Pengelola | `ADMIN` | Mengelola akun, mengelola seluruh data siswa, memverifikasi pendaftaran siswa, mencocokkan dan menawarkan tutor, memutuskan permohonan berhenti les, mencabut perubahan yang belum berlaku, memantau operasional dan activity log |
 | Tutor | `TUTOR` | Mengajar les, melengkapi profil dan ketersediaan mengajar, menerima atau menolak tawaran siswa, mengajukan dan merespons permohonan jadwal/cuti, mengajukan berhenti mengajar |
-| Wali Murid | `PARENT` | Mendaftarkan anak (siswa) untuk les, memantau status pendaftaran, mengajukan dan merespons permohonan jadwal/cuti, mengajukan berhenti les |
+| Wali Murid | `PARENT` | Mengelola profil anak (menu Anak Saya), mendaftarkan anak untuk les dengan memilih anak terdaftar atau membuat anak baru, memantau status pendaftaran, mengajukan dan merespons permohonan jadwal/cuti, mengajukan berhenti les |
 
-Siswa bukan aktor yang memiliki akun. Data siswa dikelola oleh wali murid dan diverifikasi oleh admin.
+Siswa bukan aktor yang memiliki akun. Data siswa merupakan master mandiri di luar pendaftaran; Wali Murid mengelola profil anaknya, sedangkan Admin mengelola seluruh data siswa dan memverifikasi pendaftaran.
 
 ## 3. Ruang Lingkup
 
 ### Termasuk
 - Pengelolaan akun dan autentikasi untuk Admin, Tutor, dan Wali Murid.
-- Pendaftaran siswa oleh Wali Murid (atau dibuatkan oleh Admin).
-- Verifikasi data siswa oleh Admin.
+- Pengelolaan data siswa secara mandiri (menu Anak Saya untuk Wali Murid dan Data Siswa untuk Admin).
+- Pendaftaran siswa oleh Wali Murid (atau dibuatkan oleh Admin), dengan pilihan memilih siswa yang sudah terdaftar atau membuat siswa baru.
+- Verifikasi pendaftaran siswa oleh Admin.
 - Profil tutor: jenjang dan mata pelajaran yang diajar, ketersediaan waktu, alamat dan titik lokasi.
 - Pencocokan siswa terverifikasi dengan tutor, termasuk pengiriman tawaran mengajar kepada tutor.
 - Master data pembelajaran: jenjang, kelas, mata pelajaran, dan keterkaitan mata pelajaran dengan jenjang.
@@ -56,15 +57,28 @@ Siswa bukan aktor yang memiliki akun. Data siswa dikelola oleh wali murid dan di
 ### 4.3 Hak Akses
 - **Admin** memiliki akses ke seluruh data dan fungsi pengelolaan.
 - **Tutor** hanya dapat melihat dan mengubah data terkait dirinya dan siswa yang ditugaskan kepadanya.
-- **Wali Murid** hanya dapat melihat dan mengubah data siswa yang terhubung dengan akunnya sendiri.
+- **Wali Murid** hanya dapat melihat dan mengubah data siswa yang terhubung dengan akunnya sendiri; perubahan jenjang siswa yang sudah memiliki pendaftaran `VERIFIED` hanya dapat dilakukan Admin.
 - Akses permohonan dan activity log mengikuti kepemilikan siswa/slot: Admin melihat semua, Wali Murid hanya siswa miliknya, Tutor hanya siswa pada penugasan miliknya.
 
-## 5. Alur Pendaftaran Siswa
+## 5. Alur Data Siswa dan Pendaftaran Siswa
 
-1. Wali Murid mengisi formulir pendaftaran anak dengan data:
-   - Biodata siswa (nama, jenis kelamin, tanggal lahir, data sekolah, jenjang/kelas, dan data identitas lain yang relevan).
-   - Alamat tempat tinggal dan titik lokasi tempat les.
-   - **Jadwal les rutin mingguan**: daftar slot jadwal yang berulang setiap minggu. Setiap slot berisi **hari**, **jam mulai**, dan **mata pelajaran** yang akan ditempuh pada hari tersebut. Satu slot dapat mencakup lebih dari satu mata pelajaran.
+### 5.1 Data Siswa
+
+- Data siswa disimpan **independen dari pendaftaran**. Satu siswa dapat memiliki lebih dari satu pendaftaran les sepanjang waktu, dan setiap pendaftaran tercatat sebagai riwayat siswa.
+- Wali Murid memiliki menu **Anak Saya** untuk melihat daftar anak, riwayat pendaftaran, dan mengelola profil anaknya. Admin memiliki menu **Data Siswa** untuk melihat dan mengelola seluruh siswa.
+- Wali Murid dapat membuat profil anak lebih dahulu (tanpa pendaftaran), lalu memilih anak tersebut saat membuat pendaftaran. Admin juga dapat menambahkan siswa untuk Wali Murid tertentu.
+- Profil siswa memuat biodata (nama, jenis kelamin, tanggal lahir, sekolah, jenjang/kelas, catatan identitas), alamat, dan titik lokasi.
+- Wali Murid dapat mengubah field profil non-jenjang anaknya kapan saja, termasuk setelah anak memiliki pendaftaran `VERIFIED`.
+- Kenaikan kelas dalam jenjang yang sama (misalnya Kelas 7 → Kelas 8, sama-sama SMP) dapat dilakukan Wali Murid maupun Admin secara langsung dan tidak menghentikan jadwal les aktif.
+- Perubahan **jenjang** (misalnya SD → SMP) oleh Wali Murid hanya boleh dilakukan selama anak belum memiliki pendaftaran `VERIFIED`. Setelah anak memiliki les aktif, perubahan jenjang hanya dapat dilakukan Admin (lihat 5.3).
+
+### 5.2 Pendaftaran Siswa
+
+1. Wali Murid membuka form pendaftaran dan memilih salah satu mode:
+   - **Anak Terdaftar**: memilih anak yang profilnya sudah ada. Biodata anak tidak diisi ulang. Admin dapat memilih siswa yang sudah terdaftar sesuai wali muridnya.
+   - **Anak Baru**: mengisi biodata anak sekaligus jadwal les. Sistem menyimpan profil siswa dan pendaftaran dalam satu transaksi.
+2. Pada kedua mode, Wali Murid menentukan **jadwal les rutin mingguan**:
+   - Setiap slot berisi **hari**, **jam mulai**, dan **mata pelajaran** yang akan ditempuh pada hari tersebut. Satu slot dapat mencakup lebih dari satu mata pelajaran.
    - **Jam selesai setiap slot dihitung otomatis** dari durasi sesi jenjang pendidikan siswa (lihat bagian 8.3); Wali Murid tidak mengisi jam selesai.
    - Jumlah slot jadwal mingguan menjadi frekuensi les siswa (`sessionsPerWeek`), sehingga tidak diisi terpisah.
    - Contoh jadwal:
@@ -73,23 +87,36 @@ Siswa bukan aktor yang memiliki akun. Data siswa dikelola oleh wali murid dan di
      | Senin | 16:00–17:30 | Kimia, Fisika |
      | Rabu | 16:00–17:30 | Matematika, Biologi |
      | Jumat | 16:00–17:30 | Ekonomi |
-2. Setelah formulir dikirim, pendaftaran berstatus **Menunggu Verifikasi (`PENDING`)**.
-3. Wali Murid dapat memantau status pendaftaran melalui dashboard, termasuk alasan jika ditolak.
-4. Admin meninjau pendaftaran:
+3. Setelah formulir dikirim, pendaftaran berstatus **Menunggu Verifikasi (`PENDING`)**.
+4. Wali Murid dapat memantau status pendaftaran melalui dashboard, termasuk alasan jika ditolak.
+5. Admin meninjau pendaftaran:
    - Jika data sesuai, Admin memverifikasi pendaftaran → status **Terverifikasi (`VERIFIED`)**.
    - Jika data tidak sesuai, Admin menolak pendaftaran disertai alasan → status **Ditolak (`REJECTED`)**.
-5. Wali Murid dapat memperbaiki data yang ditolak dan mengajukan ulang; pengajuan ulang kembali berstatus `PENDING` untuk ditinjau Admin.
-6. Siswa berstatus `VERIFIED` masuk ke tahap pencocokan tutor.
+6. Wali Murid dapat memperbaiki jadwal pendaftaran yang ditolak dan mengajukan ulang; pengajuan ulang kembali berstatus `PENDING` untuk ditinjau Admin.
+7. Siswa berstatus `VERIFIED` masuk ke tahap pencocokan tutor.
 
 Catatan:
 - Siswa yang dibuatkan langsung oleh Admin (misalnya untuk kebutuhan internal) dapat langsung berstatus `VERIFIED`.
-- Setiap siswa untuk saat ini hanya terhubung dengan satu akun Wali Murid.
-- Satu akun Wali Murid dapat mendaftarkan lebih dari satu anak.
-- Data siswa yang sudah `VERIFIED` hanya dapat diubah oleh Admin, kecuali perubahan tertentu yang diizinkan kemudian.
-- Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru. Admin memperbarui data siswa (termasuk jenjang/kelas) dan status pendaftaran tetap `VERIFIED`.
-- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Perubahan jadwal rutin setelah aktif dilakukan melalui mekanisme permohonan (lihat bagian 10), tanpa mengubah data pendaftaran.
-- `sessionsPerWeek` adalah jumlah slot jadwal rutin mingguan yang diisi Wali Murid saat pendaftaran. Satu slot dapat mencakup lebih dari satu mata pelajaran. Slot jadwal ini menjadi dasar plotting tutor per sesi pada modul pencocokan dan menjadi jadwal rutin setelah tawaran tutor diterima.
+- Setiap siswa terhubung dengan satu akun Wali Murid. Satu akun Wali Murid dapat memiliki banyak siswa; satu siswa dapat memiliki banyak pendaftaran.
+- Setelah pendaftaran `VERIFIED`, Wali Murid tidak dapat mengubah jadwal pendaftaran. Perubahan jadwal rutin aktif dilakukan melalui mekanisme permohonan (bagian 10). Wali Murid tetap dapat mengubah profil non-jenjang anaknya.
+- `sessionsPerWeek` adalah jumlah slot jadwal rutin mingguan yang diisi saat pendaftaran. Satu slot dapat mencakup lebih dari satu mata pelajaran. Slot jadwal ini menjadi dasar plotting tutor per sesi pada modul pencocokan dan menjadi jadwal rutin setelah tawaran tutor diterima.
 - Slot jadwal siswa tidak boleh saling bentrok waktu pada hari yang sama, dan seluruh mata pelajaran pada tiap slot harus tersedia untuk jenjang siswa.
+
+### 5.3 Perubahan Jenjang Siswa
+
+- Perubahan jenjang yang dimaksud adalah perubahan `gradeId` ke kelas pada jenjang pendidikan berbeda (misalnya SD → SMP). Kenaikan kelas dalam jenjang yang sama tidak termasuk.
+- Sebelum Admin mengubah jenjang siswa, sistem menampilkan **peringatan dampak** berisi jumlah jadwal rutin aktif siswa yang akan dihentikan, tawaran tutor pending yang akan dibatalkan, dan permohonan pending yang akan ditutup.
+- Setelah Admin mengonfirmasi, sistem dalam satu transaksi:
+  - menghentikan **seluruh jadwal rutin aktif** milik siswa (lintas semua pendaftaran `VERIFIED`) efektif tanggal perubahan; riwayat jadwal dan sesi tetap tersimpan dan absensi sejak tanggal tersebut diblokir;
+  - menandai tawaran tutor yang sudah diterima sebagai digantikan (`superseded`) sehingga Admin dapat memplot tutor baru untuk jenjang baru melalui alur pencocokan;
+  - membatalkan tawaran tutor pending pada slot siswa;
+  - menutup permohonan pending pada jadwal yang dihentikan;
+  - memvalidasi mapel setiap slot pendaftaran masih tersedia untuk jenjang baru dan menghitung ulang jam selesai slot;
+  - memperbarui data jenjang siswa;
+  - mencatat seluruh perubahan di activity log.
+- Jika validasi jenjang atau slot gagal (mapel tidak tersedia, slot overlap, atau melewati 24:00), seluruh perubahan dibatalkan dan jadwal tidak dihentikan.
+- Sesi sebelum tanggal perubahan tetap sah. Sesi `PENDING_VERIFICATION` diverifikasi memakai snapshot jenjang saat sesi dicatat, bukan jenjang siswa yang baru; sesi `Terlaksana` tetap memakai snapshot tarif dan honor semula.
+- Setelah perubahan jenjang berhasil, Admin memplot ulang tutor untuk jenjang baru melalui alur pencocokan dan tawaran (bagian 7).
 
 ## 6. Profil Tutor
 
@@ -118,6 +145,7 @@ Tutor dapat memperbarui data profilnya sendiri; Admin dapat melihat dan mengelol
 6. Satu siswa dapat memiliki tutor berbeda untuk slot jadwal yang berbeda, dan satu tutor dapat memegang lebih dari satu slot untuk siswa yang sama.
 7. Jadwal rutin yang terbentuk tidak memiliki tanggal mulai maupun tanggal selesai dan belum membuat catatan sesi les. Catatan sesi les baru dibuat saat absensi diisi (lihat bagian 9).
 8. Jika seorang Tutor berhenti mengajar pada suatu slot melalui permohonan berhenti (bagian 10), slot tersebut ditutup efektif pada tanggal yang disetujui Admin dan Admin dapat memplot tutor pengganti untuk slot pendaftaran yang sama melalui kembali alur pencocokan dan tawaran.
+9. Jika Admin mengubah jenjang siswa (bagian 5.3), seluruh jadwal rutin aktif siswa dihentikan otomatis efektif tanggal perubahan; accepted offer ditandai digantikan, tawaran pending dibatalkan, dan Admin dapat memplot ulang tutor untuk jenjang baru.
 
 ## 8. Master Data Pembelajaran dan Tarif
 
@@ -154,7 +182,7 @@ Ketentuan tarif:
 1. Wali Murid menentukan jadwal les rutin mingguan saat pendaftaran: setiap slot berisi hari, jam mulai, mapel, dan jam selesai yang dihitung dari durasi jenjang siswa. Jumlah slot menjadi frekuensi sesi per minggu.
 2. Setelah Admin memplot slot ke tutor dan tutor menerima tawaran slot tersebut, slot menjadi **jadwal rutin aktif**. Jadwal rutin bersifat berulang mingguan, tanpa tanggal mulai, tanpa tanggal selesai, dan bukan catatan sesi les.
 3. **Catatan sesi les tidak dibuat otomatis dari jadwal rutin.** Record sesi les baru dibuat ketika Tutor atau Admin mengisi absensi dari slot jadwal rutin untuk kejadian les pada tanggal tertentu. Tidak ada pembuatan sesi manual di luar slot jadwal rutin.
-4. Saat absensi dicatat, record sesi les menyimpan tanggal sesi nyata, jam mulai/selesai dari slot jadwal rutin, siswa, tutor, mapel sesuai slot jadwal rutin, dan hasil kehadiran.
+4. Saat absensi dicatat, record sesi les menyimpan tanggal sesi nyata, jam mulai/selesai dari slot jadwal rutin, siswa, tutor, mapel sesuai slot jadwal rutin, jenjang siswa saat absensi dicatat (snapshot jenjang), dan hasil kehadiran.
 5. Untuk sesi yang dilaporkan berlangsung, Tutor atau Admin wajib mengisi **materi** dan **1 foto dokumentasi**. Rincian ini disimpan bersama catatan sesi.
 6. Tutor mencatat status sesi pada hari yang sama; pencatatan dapat menyusul apabila diperlukan.
 7. Status sesi:
@@ -164,14 +192,14 @@ Ketentuan tarif:
    - **Dibatalkan**: sesi dibatalkan dan tidak berlangsung.
    - **Terjadwal**: status lama yang dipertahankan untuk kompatibilitas; tidak dibuat lagi.
 8. Sesi yang dilaporkan berlangsung baru menjadi **Terlaksana** setelah **Tutor dan Wali Murid sama-sama memverifikasi** melalui aplikasi. Pengisian absensi oleh Tutor sekaligus menjadi verifikasi Tutor; pengisian oleh Admin tidak otomatis menjadi verifikasi Tutor.
-9. Penentuan tarif mengikuti tanggal sesi, bukan tanggal pencatatan absensi maupun tanggal verifikasi. Snapshot tarif diisi saat sesi menjadi Terlaksana.
+9. Penentuan tarif mengikuti tanggal sesi dan snapshot jenjang sesi (jenjang siswa saat absensi dicatat), bukan jenjang siswa terkini, tanggal pencatatan absensi, maupun tanggal verifikasi. Snapshot tarif diisi saat sesi menjadi Terlaksana.
 10. Hanya sesi berstatus **Terlaksana** yang menghasilkan tagihan untuk Wali Murid dan honor untuk Tutor.
 11. Sesi berstatus **Menunggu Verifikasi**, **Tidak Hadir**, atau **Dibatalkan** tidak ditagihkan kepada Wali Murid dan tidak menghasilkan honor untuk Tutor.
 12. Admin menerbitkan invoice bulanan secara manual, biasanya sekitar tanggal 25 ke atas: semua sesi **Terlaksana** yang belum pernah ditagihkan dikelompokkan menjadi invoice per Wali Murid. Jatuh tempo default adalah hari terakhir bulan saat invoice diterbitkan dan dapat diatur Admin saat penerbitan. Sesi yang baru terverifikasi setelah periode berjalan (termasuk sesi setelah cutoff) ikut ditagihkan pada penerbitan berikutnya.
 13. Admin menerbitkan rekap honor Tutor secara terpisah dan manual, biasanya tanggal 1–2 bulan berikutnya. Rekap honor hanya memuat sesi **Terlaksana** yang sudah ditagihkan ke Wali Murid dan belum pernah dibayarkan ke Tutor; sesi yang invoicenya terbit belakangan ikut rekap honor pada penerbitan berikutnya.
 14. Invoice memuat rincian sesi per siswa (tanggal, mapel, durasi, nominal) dan dapat dilihat Wali Murid melalui aplikasi; rekap honor dapat dilihat Tutor melalui aplikasi.
 15. Pembayaran hanya dicatat oleh Admin dengan menandai invoice atau rekap honor sebagai lunas; pembayaran mandiri oleh Wali Murid dan integrasi payment gateway belum termasuk ruang lingkup. Sesi yang sudah ditagihkan atau sudah dibayarkan honornya tidak dapat dikoreksi absensinya.
-16. Permohonan perubahan jadwal, cuti, dan berhenti les diatur di bagian 10. Pada tanggal yang diblokir cuti atau berhenti aktif, absensi tidak dapat dicatat; pada perubahan jadwal yang berlaku, absensi mengikuti hari dan jam efektif hasil permohonan. Sesi sebelum tanggal blokir dan invoice/honor yang sudah terbentuk tidak berubah.
+16. Permohonan perubahan jadwal, cuti, dan berhenti les diatur di bagian 10. Penghentian jadwal otomatis akibat perubahan jenjang siswa (bagian 5.3) juga memblokir absensi sejak tanggal perubahan. Pada tanggal yang diblokir cuti atau berhenti aktif, absensi tidak dapat dicatat; pada perubahan jadwal yang berlaku, absensi mengikuti hari dan jam efektif hasil permohonan. Sesi sebelum tanggal blokir dan invoice/honor yang sudah terbentuk tidak berubah.
 
 ## 10. Alur Permohonan Perubahan Jadwal, Cuti, dan Berhenti Les
 
@@ -185,6 +213,7 @@ Ketentuan tarif:
 | Cuti les | Wali Murid / Tutor | Pihak lawan | Rentang tanggal mulai dan tanggal akhir |
 | Perpendekan/pembatalan cuti | Wali Murid / Tutor | Pihak lawan | Permohonan lanjutan atas cuti yang sudah disetujui |
 | Berhenti les / Berhenti mengajar | Wali Murid / Tutor | Admin | Wali = Berhenti Les; Tutor = Berhenti Mengajar |
+- Selain permohonan, **perubahan jenjang siswa oleh Admin** (bagian 5.3) membuat penghentian otomatis (`TERMINATION`) pada seluruh jadwal rutin aktif siswa efektif tanggal perubahan, tanpa permohonan; accepted offer ditandai digantikan dan tawaran pending dibatalkan.
 - Pihak lawan dapat **setuju**, **tolak dengan catatan wajib**, atau memberi **opsi lain (counter-offer)** berupa hari/jam atau tanggal alternatif. Penerima counter-offer dapat setuju, tolak dengan catatan, atau menawar lagi; tidak ada batas jumlah babak negosiasi.
 - Maksimal **satu permohonan pending per slot**. Permohonan pending yang tanggal mulai/efektifnya sudah terlewati otomatis berstatus **Kedaluwarsa (`EXPIRED`)**.
 - Permohonan tanggal tidak boleh mundur (minimal hari ini, waktu server/UTC). Pada hari-H permohonan masih dapat diproses; mulai hari berikutnya kedaluwarsa.
@@ -216,6 +245,7 @@ Ketentuan tarif:
 - Saat berhenti disetujui, penyesuaian aktif lain pada slot yang sama yang mulai pada/setelah tanggal efektif dibatalkan; penyesuaian yang melintasi tanggal efektif dipangkas sampai sehari sebelum tanggal efektif. Semua perubahan adjustment tercatat di activity log.
 - Berhenti oleh **Tutor**: tawaran tutor yang sudah diterima untuk slot tersebut ditandai digantikan (`superseded`) sehingga Admin dapat memplot dan mengirim tawaran tutor pengganti untuk slot pendaftaran yang sama melalui alur pencocokan; slot lama tetap tertutup.
 - Berhenti oleh **Wali Murid**: tawaran tutor tidak ditandai digantikan; slot berhenti dan tidak ditawarkan ulang.
+- **Penghentian otomatis karena perubahan jenjang siswa oleh Admin**: seluruh jadwal rutin aktif siswa mendapat adjustment `TERMINATION` efektif tanggal perubahan; accepted offer ditandai digantikan, tawaran pending dibatalkan, permohonan pending pada slot terdampak dibatalkan, dan penyesuaian aktif lain ditangani seperti persetujuan berhenti. Setelah itu Admin dapat memplot ulang tutor untuk jenjang baru.
 - Berhenti yang sudah disetujui tidak dapat dibatalkan pada tahap ini.
 
 ### 10.5 Persetujuan, Negosiasi, dan Penolakan
@@ -229,7 +259,7 @@ Ketentuan tarif:
 - Permohonan baru pada slot yang sudah memiliki berhenti aktif hanya boleh untuk rentang yang seluruhnya berakhir sebelum tanggal efektif berhenti.
 
 ### 10.6 Activity Log
-- Semua kejadian berikut dicatat sebagai activity log append-only: pengajuan, counter-offer (beserta terms lama/baru), persetujuan, penolakan (beserta catatan), pembatalan, kedaluwarsa, persetujuan/penolakan Admin, pencabutan Admin, penerapan adjustment, perubahan/pembatalan adjustment, dan penggantian accepted offer tutor (`superseded`).
+- Semua kejadian berikut dicatat sebagai activity log append-only: pengajuan, counter-offer (beserta terms lama/baru), persetujuan, penolakan (beserta catatan), pembatalan, kedaluwarsa, persetujuan/penolakan Admin, pencabutan Admin, penerapan adjustment, perubahan/pembatalan adjustment, penggantian accepted offer tutor (`superseded`), pembatalan tawaran pending, serta perubahan data siswa dan jenjang siswa.
 - Activity log menyimpan pelaku, peran, waktu, aksi, entitas terkait (permohonan/slot/siswa), ringkasan, catatan, dan metadata sebelum/sesudah.
 - Activity log tidak dapat diubah atau dihapus.
 - Visibilitas: Admin melihat semua; Wali Murid hanya aktivitas siswa miliknya; Tutor hanya aktivitas slot pada penugasan miliknya.
@@ -273,8 +303,9 @@ Ketentuan tarif:
 | Tawaran Tutor | Menunggu | Tawaran untuk satu slot jadwal telah dikirim, belum direspons tutor |
 | Tawaran Tutor | Diterima | Tutor bersedia mengambil slot jadwal; slot menjadi jadwal rutin aktif untuk tutor tersebut |
 | Tawaran Tutor | Ditolak | Tutor menolak slot jadwal; Admin dapat memplot slot tersebut ke tutor lain |
+| Tawaran Tutor | Dibatalkan (`CANCELLED`) | Tawaran pending dibatalkan sistem, misalnya karena perubahan jenjang siswa |
 | Jadwal Rutin | Aktif | Pola slot mingguan (hari, jam, mapel) yang sudah diterima tutor; berulang tanpa tanggal selesai |
-| Jadwal Rutin | Nonaktif | Pola slot mingguan yang dihentikan |
+| Jadwal Rutin | Nonaktif | Pola slot mingguan yang dihentikan, termasuk otomatis karena perubahan jenjang siswa |
 | Sesi Les | Terjadwal | Status lama untuk kompatibilitas; tidak dibuat lagi |
 | Sesi Les | Menunggu Verifikasi | Sesi dilaporkan berlangsung dengan materi dan foto; menunggu verifikasi Tutor dan Wali Murid |
 | Sesi Les | Terlaksana | Sesi telah diverifikasi Tutor dan Wali Murid; ditagihkan kepada Wali Murid dan menghasilkan honor Tutor |
@@ -298,8 +329,12 @@ Ketentuan tarif:
 
 - Akun Tutor hanya dibuat oleh Admin.
 - Wali Murid dapat mendaftar secara mandiri atau dibuatkan oleh Admin.
-- Satu Wali Murid dapat memiliki banyak siswa; satu siswa hanya terhubung dengan satu Wali Murid.
-- Kenaikan kelas atau pergantian semester tidak memerlukan daftar ulang atau pendaftaran baru; data siswa diperbarui oleh Admin.
+- Satu Wali Murid dapat memiliki banyak siswa; satu siswa hanya terhubung dengan satu Wali Murid. Data siswa independen dari pendaftaran; satu siswa dapat memiliki banyak pendaftaran sepanjang waktu.
+- Wali Murid dapat mengelola profil anaknya melalui menu Anak Saya; field non-jenjang dan kenaikan kelas dalam jenjang yang sama dapat diubah kapan saja. Perubahan jenjang ke jenjang berbeda setelah siswa memiliki pendaftaran `VERIFIED` hanya dapat dilakukan Admin.
+- Form pendaftaran menyediakan pilihan Anak Terdaftar (memilih siswa yang sudah ada) atau Anak Baru (membuat profil siswa + pendaftaran dalam satu transaksi).
+- Kenaikan kelas atau pergantian semester dalam jenjang yang sama tidak memerlukan daftar ulang atau pendaftaran baru dan tidak menghentikan jadwal aktif.
+- Sebelum Admin mengubah jenjang siswa, sistem menampilkan peringatan dampak; saat dikonfirmasi, seluruh jadwal rutin aktif siswa dihentikan otomatis efektif tanggal perubahan, accepted offer ditandai digantikan, tawaran pending dibatalkan, dan permohonan pending pada slot terdampak ditutup. Riwayat jadwal dan sesi tetap tersimpan.
+- Perubahan jenjang gagal dan dibatalkan seluruhnya jika mapel slot tidak tersedia untuk jenjang baru atau slot menjadi tidak valid (overlap/melewati 24:00).
 - Siswa harus berstatus `VERIFIED` sebelum dapat dicocokkan dengan tutor.
 - Pencocokan tutor dilakukan per slot jadwal rutin mingguan siswa dan mempertimbangkan mapel slot, jenjang, ketersediaan waktu pada hari/rentang jam slot, dan jarak.
 - Admin memplot satu slot jadwal ke satu tutor dan mengirim tawaran per slot. Admin boleh memplot slot ke tutor aktif yang tidak memenuhi kriteria kecocokan.
@@ -317,7 +352,7 @@ Ketentuan tarif:
 - Satu sesi les sama dengan satu kali les.
 - Hanya catatan sesi les berstatus Terlaksana yang ditagihkan kepada Wali Murid dan menghasilkan honor Tutor.
 - Catatan sesi les yang Menunggu Verifikasi, Tidak Hadir, atau Dibatalkan tidak ditagihkan dan tidak menghasilkan honor Tutor.
-- Penentuan tarif dan honor tutor mengikuti tanggal sesi les, termasuk untuk absensi yang dicatat menyusul; snapshot tarif diisi saat sesi menjadi Terlaksana.
+- Penentuan tarif dan honor tutor mengikuti tanggal sesi les dan snapshot jenjang sesi saat absensi dicatat, termasuk untuk absensi yang dicatat menyusul; snapshot tarif diisi saat sesi menjadi Terlaksana.
 - Foto dokumentasi disimpan di storage (lokal atau S3) dan diakses melalui endpoint terautentikasi.
 - Setiap permohonan hanya menargetkan satu slot jadwal rutin; maksimal satu permohonan pending per slot.
 - Perubahan jadwal hanya mengubah hari dan jam; sementara memakai rentang tanggal, permanen berlaku sejak tanggal mulai seterusnya.
@@ -327,6 +362,8 @@ Ketentuan tarif:
 - Permohonan pending yang terlewati tanggal mulai/efektifnya otomatis kedaluwarsa; Admin dapat mencabut perubahan/cuti yang disetujui tetapi belum mulai dengan catatan wajib.
 - Konflik waktu dengan slot lain atau ketersediaan tutor hanya menjadi peringatan dan tidak menghalangi permohonan.
 - Berhenti oleh Tutor menandai tawaran tutor yang diterima sebagai digantikan sehingga slot dapat diplot ulang ke tutor pengganti; berhenti oleh Wali Murid tidak memplot ulang slot.
+- Perubahan jenjang siswa oleh Admin menghentikan seluruh jadwal rutin aktif siswa otomatis (adjustment berhenti efektif tanggal perubahan), menandai accepted offer digantikan, membatalkan tawaran pending, dan menutup permohonan pending pada slot terdampak; Admin kemudian memplot ulang tutor untuk jenjang baru.
+- Setiap catatan sesi les menyimpan snapshot jenjang siswa saat absensi dicatat; verifikasi sesi Menunggu Verifikasi memakai snapshot jenjang tersebut dan sesi Terlaksana memakai snapshot tarif/honor.
 - Semua pengajuan, respons, penolakan (dengan catatan), negosiasi, persetujuan, penerapan efek, pencabutan, dan penggantian tawaran tutor dicatat dalam activity log append-only yang tidak dapat diubah atau dihapus.
 - Permohonan pending yang terlewati tanggal mulai/efektifnya juga kedaluwarsa otomatis melalui pekerjaan terjadwal di server, tanpa menunggu permohonan dibuka; activity log mencatat pelaku `SYSTEM`.
 - Sistem menyiapkan pengingat untuk permohonan pending yang belum direspons 24 jam setelah pengajuan/counter-offer terakhir; hitungan dimulai ulang saat counter-offer.
@@ -338,7 +375,7 @@ Ketentuan tarif:
 | Fase | Cakupan |
 | --- | --- |
 | Fase 1 | Autentikasi dan pengelolaan akun (Admin, Tutor, Wali Murid) |
-| Fase 2 | Pendaftaran siswa oleh Wali Murid dan verifikasi oleh Admin |
+| Fase 2 | Pengelolaan data siswa mandiri (Anak Saya/Data Siswa), pendaftaran siswa oleh Wali Murid (Anak Terdaftar/Anak Baru) dan verifikasi oleh Admin |
 | Fase 3 | Profil tutor: jenjang, mata pelajaran, ketersediaan waktu, alamat dan lokasi |
 | Fase 4 | Pencocokan tutor dan alur tawaran tutor |
 | Fase 5 | Master data pembelajaran dan tarif, pencatatan sesi les dan absensi, perhitungan tagihan dan honor, penerbitan invoice bulanan dan rekap honor |

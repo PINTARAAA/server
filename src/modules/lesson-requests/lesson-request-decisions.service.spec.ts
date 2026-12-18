@@ -78,6 +78,7 @@ function adjustmentFixture(overrides: Record<string, unknown> = {}) {
     id: 'adj-1',
     scheduleSlotId: 'slot-1',
     requestId: 'req-1',
+    source: 'LESSON_REQUEST',
     kind: 'TEMPORARY_CHANGE',
     status: 'ACTIVE',
     effectiveFrom: '2026-03-02',
@@ -337,7 +338,7 @@ describe('LessonRequestDecisionsService', () => {
       newStartTime: null,
       newEndTime: null,
     });
-    const { service, updateCalls, activityLogsService } = buildService({
+    const { service, insertCalls, updateCalls, activityLogsService } = buildService({
       selectResults: [[request], [request], [futureAdj, crossingAdj]],
       insertResults: [[terminationAdj]],
       updateResults: [
@@ -350,6 +351,11 @@ describe('LessonRequestDecisionsService', () => {
 
     await service.approve(adminUser, 'req-1', { note: 'disetujui admin' });
 
+    expect(insertCalls[0]?.values).toMatchObject({
+      requestId: 'req-1',
+      source: 'LESSON_REQUEST',
+      kind: 'TERMINATION',
+    });
     expect(updateCalls[0]?.values).toMatchObject({
       status: 'CANCELLED',
       cancelledBy: 'admin-1',

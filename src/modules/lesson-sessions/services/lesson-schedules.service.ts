@@ -67,6 +67,7 @@ function mapAdjustment(
     id: row.id,
     scheduleSlotId: row.scheduleSlotId,
     requestId: row.requestId,
+    source: row.source,
     kind: row.kind,
     status: row.status,
     effectiveFrom: row.effectiveFrom,

@@ -22,6 +22,7 @@ import {
   lessonRequestTypeEnum,
   scheduleChangeModeEnum,
   slotAdjustmentKindEnum,
+  slotAdjustmentSourceEnum,
   slotAdjustmentStatusEnum,
   userRoleEnum,
 } from './enums.js';
@@ -151,9 +152,9 @@ export const scheduleSlotAdjustments = pgTable(
       .notNull()
       .references(() => lessonScheduleSlots.id, { onDelete: 'restrict' }),
     requestId: uuid('request_id')
-      .notNull()
       .unique()
       .references(() => lessonRequests.id, { onDelete: 'restrict' }),
+    source: slotAdjustmentSourceEnum('source').notNull().default('LESSON_REQUEST'),
     kind: slotAdjustmentKindEnum('kind').notNull(),
     status: slotAdjustmentStatusEnum('status').notNull().default('ACTIVE'),
     effectiveFrom: date('effective_from').notNull(),
@@ -179,6 +180,10 @@ export const scheduleSlotAdjustments = pgTable(
       table.effectiveTo,
     ),
     index('schedule_slot_adjustments_status_idx').on(table.status),
+    check(
+      'schedule_slot_adjustments_source_request_check',
+      sql`(${table.source} = 'LESSON_REQUEST' AND ${table.requestId} IS NOT NULL) OR (${table.source} = 'STUDENT_LEVEL_CHANGE' AND ${table.requestId} IS NULL)`,
+    ),
     check(
       'schedule_slot_adjustments_kind_terms_check',
       sql`(

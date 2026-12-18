@@ -378,6 +378,25 @@ describe('OffersService', () => {
     ).toBe(true);
   });
 
+  it('rejects accept and reject for CANCELLED offers', async () => {
+    const cancelled = { ...offerRow, status: 'CANCELLED' };
+    const acceptService = buildService({
+      txSelectResults: [[cancelled]],
+      selectResults: [],
+    });
+    await expect(
+      acceptService.service.accept(tutorUser, 'offer-1'),
+    ).rejects.toThrow(ConflictException);
+
+    const rejectService = buildService({
+      txSelectResults: [[cancelled]],
+      selectResults: [],
+    });
+    await expect(
+      rejectService.service.reject(tutorUser, 'offer-1'),
+    ).rejects.toThrow(ConflictException);
+  });
+
   it('rejects accepting other tutor offer and unknown offer', async () => {
     const forbidden = buildService({
       txSelectResults: [[offerRow]],

@@ -1,6 +1,7 @@
 # 09 — Permohonan Perubahan Jadwal, Cuti, Berhenti Les & Activity Log
 
 **Status:** Implemented
+**Revisi SPEC 12:** Sudah diimplementasikan (`slot_adjustment_source`, `request_id` nullable, auto termination perubahan jenjang, action log baru).
 **Fase:** 6
 **Rujukan PRD:** Bagian 10
 
@@ -14,6 +15,7 @@
      - `LEAVE`: cuti les pada rentang tanggal untuk slot tersebut; tidak ada sesi, tagihan, maupun honor pada tanggal cuti.
      - `LEAVE_CHANGE`: permohonan lanjutan untuk memperpendek (`SHORTEN`) atau membatalkan (`CANCEL`) cuti yang sudah disetujui pada slot yang sama.
      - `TERMINATION`: berhenti les pada slot tersebut. Wali Murid menyebutnya **Berhenti Les**; Tutor menyebutnya **Berhenti Mengajar**. Wajib persetujuan Admin.
+   - Selain permohonan, **perubahan jenjang siswa oleh Admin** (SPEC 12) membuat adjustment `TERMINATION` otomatis pada seluruh jadwal rutin aktif siswa efektif tanggal perubahan (`source = 'STUDENT_LEVEL_CHANGE'`, tanpa baris `lesson_requests`), serta membatalkan tawaran pending dan permohonan pending terkait.
 2. **Pelaku dan persetujuan**
    - `SCHEDULE_CHANGE`, `LEAVE`, dan `LEAVE_CHANGE` diajukan dan diputuskan oleh Wali Murid dan Tutor (dua pihak) tanpa approval Admin; Admin tetap dapat melihat semua dan mencabut perubahan/cuti yang sudah disetujui tetapi belum mulai.
    - `TERMINATION` diajukan oleh Wali Murid atau Tutor, lalu diputuskan Admin. Pihak lain hanya diberi tahu (terlihat di daftar/detail dan activity log).
@@ -39,6 +41,7 @@
 - `leave_change_action`: `SHORTEN`, `CANCEL`
 - `slot_adjustment_kind`: `TEMPORARY_CHANGE`, `PERMANENT_CHANGE`, `LEAVE`, `TERMINATION`
 - `slot_adjustment_status`: `ACTIVE`, `CANCELLED`
+- `slot_adjustment_source`: `LESSON_REQUEST`, `STUDENT_LEVEL_CHANGE`
 - `activity_actor_role`: `ADMIN`, `TUTOR`, `PARENT`, `SYSTEM`
 - `activity_action`:
   - `REQUEST_CREATED`
@@ -54,6 +57,10 @@
   - `ADJUSTMENT_UPDATED`
   - `ADJUSTMENT_CANCELLED`
   - `TUTOR_OFFER_SUPERSEDED`
+  - `TUTOR_OFFER_CANCELLED`
+  - `STUDENT_CREATED`
+  - `STUDENT_UPDATED`
+  - `STUDENT_LEVEL_CHANGED`
 
 Semua enum didefinisikan di `schema/enums.ts`.
 
@@ -117,13 +124,14 @@ Aturan tambahan:
 
 ### Tabel `schedule_slot_adjustments`
 
-Menyimpan efek jadwal yang sudah disetujui. Satu adjustment dibuat oleh satu permohonan; `LEAVE_CHANGE` tidak membuat adjustment baru melainkan mengubah adjustment cuti asal.
+Menyimpan efek jadwal yang sudah disetujui. Satu adjustment biasanya dibuat oleh satu permohonan; `LEAVE_CHANGE` tidak membuat adjustment baru melainkan mengubah adjustment cuti asal. Pengecualian: `TERMINATION` otomatis dari perubahan jenjang siswa (SPEC 12) tidak memiliki baris permohonan sehingga `request_id = null` dan `source = 'STUDENT_LEVEL_CHANGE'`.
 
 | Kolom | Tipe | Aturan |
 | --- | --- | --- |
 | `id` | uuid | PK, default random |
 | `schedule_slot_id` | uuid | Not null, FK `lesson_schedule_slots.id`, restrict |
-| `request_id` | uuid | Not null, **unique**, FK `lesson_requests.id`, restrict |
+| `request_id` | uuid | Nullable, **unique**, FK `lesson_requests.id`, restrict; wajib untuk `source = 'LESSON_REQUEST'`, null untuk `source = 'STUDENT_LEVEL_CHANGE'` |
+| `source` | `slot_adjustment_source` | Not null, default `LESSON_REQUEST` |
 | `kind` | `slot_adjustment_kind` | Not null |
 | `status` | `slot_adjustment_status` | Not null, default `ACTIVE` |
 | `effective_from` | date | Not null |
@@ -144,6 +152,7 @@ Constraint check:
 - `LEAVE`: `effective_to` not null dan `>= effective_from`; field `new_*` null.
 - `TERMINATION`: `effective_to` null; field `new_*` null.
 - Konsistensi pembatalan: `status = 'CANCELLED'` → `cancelled_at` tidak null; `status = 'ACTIVE'` → `cancelled_at` null.
+- Konsistensi sumber: `source = 'LESSON_REQUEST'` → `request_id IS NOT NULL`; `source = 'STUDENT_LEVEL_CHANGE'` → `request_id IS NULL`.
 
 Index:
 
@@ -155,7 +164,7 @@ Index:
 Aturan overlap:
 
 - Adjustment `ACTIVE` pada slot yang sama tidak boleh beririsan tanggal (`effective_from..effective_to`, `effective_to = null` berarti tak terhingga).
-- Pengecualian: persetujuan `TERMINATION` boleh memangkas/membatalkan adjustment lain (lihat 3.5 D) dan `LEAVE_CHANGE` mengubah adjustment cuti asal.
+- Pengecualian: persetujuan `TERMINATION` dan `TERMINATION` otomatis dari perubahan jenjang siswa (`source = 'STUDENT_LEVEL_CHANGE'`) boleh memangkas/membatalkan adjustment lain (lihat 3.5 D) dan `LEAVE_CHANGE` mengubah adjustment cuti asal.
 - Overlap divalidasi di service dalam transaksi dengan advisory lock per slot.
 
 ### Tabel `activity_logs`
@@ -338,6 +347,17 @@ Contoh:
 4. Mulai `effectiveDate`, `resolveEffectiveSchedule` mengembalikan **terblokir**; absensi ditolak.
 5. Sesi sebelum `effectiveDate` yang sudah `PENDING_VERIFICATION` tetap dapat diverifikasi; sesi `COMPLETED` sebelum `effectiveDate` tetap ditagihkan/di-payout sesuai aturan lama.
 6. `TERMINATION` yang sudah `APPROVED` tidak dapat dibatalkan pada tahap ini.
+7. **Penghentian otomatis karena perubahan jenjang siswa (SPEC 12)**:
+   - Dipicu Admin saat `PATCH /students/:id` mengubah jenjang siswa; berlaku efektif **hari ini** tanpa baris `lesson_requests`.
+   - Untuk setiap `lesson_schedule_slots` aktif milik pendaftaran siswa `VERIFIED` (yang belum terterminasi efektif):
+     - buat `schedule_slot_adjustments` (`kind = TERMINATION`, `source = 'STUDENT_LEVEL_CHANGE'`, `request_id = null`, `status = ACTIVE`, `effective_from = hari ini`, `effective_to = null`);
+     - bila sudah ada `TERMINATION` aktif dengan `effective_from` di masa depan, majukan `effective_from = hari ini`;
+     - adjustment aktif lain pada slot yang sama ditangani dengan aturan yang sama seperti persetujuan `TERMINATION` (dibatalkan bila mulai >= hari ini, dipangkas `effective_to = kemarin` bila melintasi hari ini);
+     - accepted offer slot diisi `superseded_at = now` (activity `TUTOR_OFFER_SUPERSEDED`);
+     - seluruh `tutor_offers` berstatus `PENDING` pada slot pendaftaran siswa `VERIFIED` diubah menjadi `CANCELLED` (activity `TUTOR_OFFER_CANCELLED`);
+     - seluruh `lesson_requests` pending pada slot yang dihentikan diubah menjadi `CANCELLED` dengan `resolved_by = admin`, `resolved_at = now`, `resolution_note = 'Dibatalkan otomatis karena perubahan jenjang siswa'` (activity `REQUEST_CANCELLED`);
+     - activity `ADJUSTMENT_CREATED`/`ADJUSTMENT_CANCELLED`/`ADJUSTMENT_UPDATED` dan `STUDENT_LEVEL_CHANGED` dicatat dalam transaksi yang sama.
+   - Seluruh efek dijalankan atomik bersama `PATCH /students/:id`; kegagalan validasi membatalkan semuanya.
 
 ### 3.6 Transisi Status
 
@@ -411,6 +431,7 @@ Contoh:
 ### 3.12 Efek pada Pencocokan & Tawaran Tutor
 
 - `TERMINATION` oleh Tutor mengisi `tutor_offers.superseded_at` pada accepted offer slot tersebut.
+- Perubahan jenjang siswa oleh Admin (SPEC 12) juga mengisi `superseded_at` accepted offer dan membatalkan tawaran `PENDING` terkait menjadi `CANCELLED`.
 - Dengan `superseded_at` terisi, partial unique accepted offer tidak lagi menghalangi pembuatan tawaran baru untuk `registration_slot_id` yang sama; Admin dapat memplot tutor pengganti melalui SPEC 06.
 - Duplikasi `(registration_slot_id, tutor_id)` tetap ditolak; tutor yang sama tidak ditawari ulang untuk slot yang sama.
 - `TERMINATION` oleh Wali Murid tidak mengisi `superseded_at`; slot tidak ditawarkan ulang.
@@ -427,6 +448,7 @@ Contoh:
   - Cancel → `REQUEST_CANCELLED`; Revoke → `REQUEST_REVOKED`.
   - Expired → `REQUEST_EXPIRED`.
   - `LEAVE_CHANGE` disetujui → `ADJUSTMENT_UPDATED` atau `ADJUSTMENT_CANCELLED` dengan metadata before/after cuti asal.
+  - Perubahan jenjang Admin → `STUDENT_LEVEL_CHANGED` + event `ADJUSTMENT_*`, `TUTOR_OFFER_SUPERSEDED`, `TUTOR_OFFER_CANCELLED`, `REQUEST_CANCELLED` untuk efek terkait.
 - `metadata` menyimpan objek before/after yang memadai untuk audit: terms permohonan, field adjustment yang berubah, tanggal lama/baru, dan warnings.
 - `summary` dibuat server dalam bahasa Indonesia yang ringkas dan deskriptif.
 - Tidak ada endpoint update/delete activity.
@@ -641,7 +663,8 @@ interface LessonRequestDetail extends LessonRequestSummary {
 interface ScheduleSlotAdjustment {
   id: string;
   scheduleSlotId: string;
-  requestId: string;
+  requestId: string | null;
+  source: 'LESSON_REQUEST' | 'STUDENT_LEVEL_CHANGE';
   kind:
     | 'TEMPORARY_CHANGE'
     | 'PERMANENT_CHANGE'
@@ -677,7 +700,7 @@ interface ActivityLog {
 }
 ```
 
-`adjustments` pada detail memuat semua adjustment milik slot yang terkait dengan permohonan (untuk `LEAVE_CHANGE`, memuat adjustment cuti asal; untuk `TERMINATION`, memuat adjustment termination dan adjustment lain yang terdampak).
+`adjustments` pada detail memuat semua adjustment milik slot yang terkait dengan permohonan (untuk `LEAVE_CHANGE`, memuat adjustment cuti asal; untuk `TERMINATION`, memuat adjustment termination dan adjustment lain yang terdampak). Adjustment otomatis `source = 'STUDENT_LEVEL_CHANGE'` memiliki `requestId = null` dan tidak terkait baris permohonan.
 
 ## 6. Dampak ke Modul Lain
 
@@ -702,6 +725,7 @@ interface ActivityLog {
   - penolakan/accept setelah superseded mengikuti aturan SPEC 06.
 - Slot lama tetap tersimpan dengan adjustment `TERMINATION`; absensi slot lama terblokir.
 - Untuk berhenti oleh Wali Murid, accepted offer tidak di-supersede sehingga slot tidak dapat ditawarkan ulang.
+- Perubahan jenjang oleh Admin (SPEC 12) membuat `TERMINATION` `source = STUDENT_LEVEL_CHANGE`; accepted offer di-supersede dan tawaran `PENDING` dibatalkan; Admin dapat menawarkan ulang slot ke tutor lain sesuai SPEC 06.
 
 ### 6.3 Billing (SPEC 08)
 
@@ -731,6 +755,7 @@ interface ActivityLog {
 
 - `SCHEDULE_CHANGE`/`LEAVE`/`LEAVE_CHANGE`: pemohon → pihak lawan; pemohon tidak dapat accept permohonannya sendiri (`403`).
 - Accept menerapkan adjustment dalam transaksi dan mengubah status `APPROVED`; reject tanpa note ditolak `400`; reject dengan note tersimpan di request dan activity.
+- Perubahan jenjang Admin menerapkan penghentian otomatis (3.5 D.7) tanpa permohonan; hasilnya sama dengan slot terblokir `TERMINATION` efektif tanggal perubahan, ditambah pembatalan tawaran pending dan permohonan pending.
 - Counter-offer memperbarui terms, memindahkan responder, dapat berulang; pemohon dapat accept counter-offer; validasi ulang berjalan; note opsional tersimpan.
 - Counter-offer pada `TERMINATION` ditolak `409`; pihak lawan tidak dapat accept/reject termination.
 - `TERMINATION` hanya Admin yang dapat approve/admin-reject; reject tanpa note ditolak.
@@ -752,12 +777,14 @@ interface ActivityLog {
 - Termination menyetujui saat ada adjustment future: adjustment mulai >= tanggal termination menjadi `CANCELLED`; adjustment yang melintasi tanggal termination dipangkas `effective_to = effectiveDate - 1`; semuanya tercatat di activity.
 - Sesi sebelum tanggal termination tetap dapat divertifikasi; sesi `COMPLETED` sebelum termination tetap masuk billing/payout.
 - Absensi memakai `scheduleAdjustmentId` yang benar; sesi pola asal bernilai null.
+- Perubahan jenjang Admin membuat `TERMINATION` `source = STUDENT_LEVEL_CHANGE` pada seluruh jadwal rutin aktif siswa efektif hari ini; absensi tanggal itu dan seterusnya ditolak; accepted offer ter-supersede; tawaran `PENDING` menjadi `CANCELLED`; permohonan pending slot terkait menjadi `CANCELLED`; seluruh activity terkait tercatat dalam transaksi yang sama.
+- Perubahan jenjang gagal validasi tidak membuat adjustment/offer/request berubah (rollback).
 
 ### 7.4 Peringatan & Activity Log
 
 - Bentrok dengan slot siswa lain, slot tutor lain, atau di luar ketersediaan tutor menghasilkan warnings tetapi permohonan tetap dapat disetujui.
 - Warnings muncul di response detail dan tersimpan di metadata activity saat create/counter/accept.
-- Semua aksi create/counter/accept/reject/cancel/approve/admin-reject/revoke/expire/adjustment effect/supersede menghasilkan activity log.
+- Semua aksi create/counter/accept/reject/cancel/approve/admin-reject/revoke/expire/adjustment effect/supersede/cancel offer/perubahan jenjang siswa menghasilkan activity log.
 - Reject/admin reject/revoke selalu memiliki `note`; activity log `note` dan `resolution_note` request terisi.
 - Metadata menyimpan before/after terms atau adjustment yang berubah.
 - Activity log append-only (tidak ada endpoint ubah/hapus).

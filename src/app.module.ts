@@ -16,6 +16,7 @@ import { LessonSessionsModule } from './modules/lesson-sessions/lesson-sessions.
 import { MasterDataModule } from './modules/master-data/master-data.module.js';
 import { MatchingModule } from './modules/matching/matching.module.js';
 import { RegistrationsModule } from './modules/registrations/registrations.module.js';
+import { StudentsModule } from './modules/students/students.module.js';
 import { ScheduledJobsModule } from './modules/scheduled-jobs/scheduled-jobs.module.js';
 import { TutorsModule } from './modules/tutors/tutors.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -31,6 +32,7 @@ import { UsersModule } from './modules/users/users.module.js';
     UsersModule,
     MasterDataModule,
     RegistrationsModule,
+    StudentsModule,
     TutorsModule,
     MatchingModule,
     LessonSessionsModule,

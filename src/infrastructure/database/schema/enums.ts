@@ -16,6 +16,7 @@ export const offerStatusEnum = pgEnum('offer_status', [
   'PENDING',
   'ACCEPTED',
   'REJECTED',
+  'CANCELLED',
 ]);
 
 export const lessonSessionStatusEnum = pgEnum('lesson_session_status', [
@@ -80,6 +81,11 @@ export const slotAdjustmentStatusEnum = pgEnum('slot_adjustment_status', [
   'CANCELLED',
 ]);
 
+export const slotAdjustmentSourceEnum = pgEnum('slot_adjustment_source', [
+  'LESSON_REQUEST',
+  'STUDENT_LEVEL_CHANGE',
+]);
+
 export const activityActorRoleEnum = pgEnum('activity_actor_role', [
   'ADMIN',
   'TUTOR',
@@ -101,6 +107,10 @@ export const activityActionEnum = pgEnum('activity_action', [
   'ADJUSTMENT_UPDATED',
   'ADJUSTMENT_CANCELLED',
   'TUTOR_OFFER_SUPERSEDED',
+  'TUTOR_OFFER_CANCELLED',
+  'STUDENT_CREATED',
+  'STUDENT_UPDATED',
+  'STUDENT_LEVEL_CHANGED',
 ]);
 
 export type LessonRequestType = (typeof lessonRequestTypeEnum.enumValues)[number];
@@ -109,6 +119,7 @@ export type ScheduleChangeMode = (typeof scheduleChangeModeEnum.enumValues)[numb
 export type LeaveChangeAction = (typeof leaveChangeActionEnum.enumValues)[number];
 export type SlotAdjustmentKind = (typeof slotAdjustmentKindEnum.enumValues)[number];
 export type SlotAdjustmentStatus = (typeof slotAdjustmentStatusEnum.enumValues)[number];
+export type SlotAdjustmentSource = (typeof slotAdjustmentSourceEnum.enumValues)[number];
 export type ActivityActorRole = (typeof activityActorRoleEnum.enumValues)[number];
 export type ActivityAction = (typeof activityActionEnum.enumValues)[number];
 

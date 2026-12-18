@@ -1,16 +1,16 @@
 # 04 — Pendaftaran Siswa
 
 **Status:** Implemented
+**Revisi SPEC 12:** Sudah diimplementasikan (data siswa mandiri, mode Anak Terdaftar/Anak Baru, `student_id` non-unik, PATCH hanya jadwal, resubmit tervalidasi).
 **Fase:** 2
 **Rujukan PRD:** Bagian 5
 
 ## 1. Ruang Lingkup
 
-- Wali Murid mendaftarkan anak (siswa) melalui formulir pendaftaran.
-- Admin dapat membuatkan siswa langsung (langsung `VERIFIED`).
-- Verifikasi dan penolakan pendaftaran oleh Admin.
-- Perbaikan dan pengajuan ulang pendaftaran yang ditolak.
-- Data siswa yang sudah `VERIFIED` hanya dapat diubah Admin.
+- Wali Murid mendaftarkan anak melalui formulir pendaftaran dengan mode **Anak Terdaftar** (memilih siswa yang sudah ada) atau **Anak Baru** (membuat profil siswa + pendaftaran dalam satu transaksi).
+- Admin dapat membuatkan pendaftaran langsung (langsung `VERIFIED`).
+- Verifikasi dan penolakan pendaftaran oleh Admin; perbaikan dan pengajuan ulang pendaftaran yang ditolak.
+- Profil siswa dikelola mandiri melalui modul Data Siswa (SPEC 12): Wali Murid mengelola profil anaknya, Admin mengelola seluruh siswa.
 - Akses data dibatasi: Wali Murid hanya melihat siswa miliknya.
 
 ### Keputusan terkait pendaftaran
@@ -21,12 +21,14 @@
 - `sessionsPerWeek` adalah **jumlah slot jadwal rutin mingguan** (1–7) dan diturunkan dari jumlah slot; bukan input terpisah. Jika `scheduleSlots` berisi N slot, `sessionsPerWeek = N`.
 - Slot jadwal siswa tidak boleh saling bentrok waktu pada hari yang sama. Rentang waktu slot adalah `[startTime, endTime)`.
 - Slot jadwal yang tersimpan disalin menjadi jadwal rutin ketika tutor menerima tawaran untuk slot tersebut (lihat modul Pencocokan & Tawaran dan Sesi Les).
-- Kenaikan kelas atau pergantian semester **tidak memerlukan daftar ulang atau pendaftaran baru**. Admin memperbarui data siswa (termasuk `gradeId`) melalui `PATCH /registrations/:id`; status pendaftaran tetap `VERIFIED`.
-- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa. Mekanisme permohonan perubahan jadwal oleh Wali Murid ditunda untuk saat ini.
+- Kenaikan kelas atau pergantian semester dalam jenjang yang sama **tidak memerlukan daftar ulang atau pendaftaran baru** dan tidak menghentikan jadwal aktif. Perubahan data siswa termasuk `gradeId` dilakukan melalui `PATCH /students/:id` (SPEC 12); status pendaftaran tetap `VERIFIED`.
+- Perubahan jenjang (jenjang berbeda, misalnya SD → SMP): Wali Murid hanya boleh selama siswa belum memiliki pendaftaran `VERIFIED`; setelah ada les aktif hanya Admin yang dapat melakukannya, dengan validasi slot, peringatan dampak, dan penghentian otomatis seluruh jadwal rutin aktif siswa (SPEC 12).
+- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah jadwal pendaftaran. Perubahan jadwal rutin aktif melalui mekanisme permohonan. Profil siswa non-jenjang tetap dapat diubah Wali Murid melalui menu Anak Saya (SPEC 12).
 - Jadwal rutin tidak memiliki tanggal mulai atau tanggal selesai; tanggal les nyata baru muncul saat absensi dicatat pada modul Sesi Les.
 
 ### Di luar ruang lingkup saat ini
 
+- CRUD profil siswa mandiri dan aturan perubahan jenjang siswa (diatur di SPEC 12).
 - Profil tutor (riwayat pendidikan, prestasi, pengalaman), matching/plotting dan tawaran tutor per slot, penghentian dan pembuatan ulang penugasan, pencatatan sesi les, serta validasi bentrok jadwal aktif antar-tutor.
 
 ## 2. Data Model
@@ -56,14 +58,14 @@
 
 Index: `students_parent_id_idx(parent_id)`, `students_grade_id_idx(grade_id)`.
 
-Aturan: satu siswa terhubung ke satu akun Wali Murid; satu Wali Murid dapat memiliki banyak siswa.
+Aturan: satu siswa terhubung ke satu akun Wali Murid; satu Wali Murid dapat memiliki banyak siswa. CRUD profil siswa diatur di SPEC 12.
 
 ### Tabel `student_registrations`
 
 | Kolom | Tipe | Aturan |
 | --- | --- | --- |
 | `id` | uuid | PK, default random |
-| `student_id` | uuid | Not null, unique, FK `students.id`, restrict |
+| `student_id` | uuid | Not null, FK `students.id`, restrict; **tidak unique** (satu siswa dapat memiliki banyak pendaftaran) |
 | `status` | `registration_status` | Not null, default `PENDING` |
 | `sessions_per_week` | smallint | Not null, check 1–7; derived = jumlah `registration_schedule_slots`, disimpan agar list/detail konsisten |
 | `rejection_reason` | text | Nullable; wajib diisi saat `REJECTED`, dihapus saat resubmit |
@@ -73,9 +75,9 @@ Aturan: satu siswa terhubung ke satu akun Wali Murid; satu Wali Murid dapat memi
 | `created_at` | timestamptz | Not null, default now |
 | `updated_at` | timestamptz | Not null, default now |
 
-Index: `student_registrations_status_idx(status)`.
+Index: `student_registrations_status_idx(status)`, `student_registrations_student_id_idx(student_id)`.
 
-Satu siswa memiliki satu baris pendaftaran yang berubah status (bukan membuat baris baru saat pengajuan ulang).
+Satu siswa dapat memiliki banyak baris pendaftaran sebagai riwayat. Pengajuan ulang (`resubmit`) tetap mengubah baris pendaftaran yang sama, bukan membuat baris baru.
 
 ### Tabel `registration_schedule_slots`
 
@@ -95,7 +97,7 @@ Index:
 - `registration_schedule_slots_registration_id_idx(registration_id)`
 - `registration_schedule_slots_registration_day_idx(registration_id, day_of_week)`
 
-Aturan: aplikasi menolak slot yang rentang waktunya overlap dengan slot lain pada pendaftaran dan hari yang sama. Tabel `registration_subjects` lama dihapus; mapel pendaftaran adalah gabungan mapel dari seluruh slot.
+Aturan: aplikasi menolak slot yang rentang waktunya overlap dengan slot lain pada pendaftaran dan hari yang sama. Tabel `registration_subjects` lama dihapus; mapel pendaftaran adalah gabungan mapel dari seluruh slot. `end_time` dihitung ulang saat jenjang siswa berubah melalui `PATCH /students/:id` (SPEC 12).
 
 ### Tabel `registration_schedule_slot_subjects`
 
@@ -111,12 +113,22 @@ Index: `registration_schedule_slot_subjects_subject_id_idx(subject_id)`.
 
 ### Pembuatan
 
-- Wali Murid (`PARENT`) membuat pendaftaran untuk dirinya sendiri; `parent_id` selalu diambil dari user yang login.
-- Admin (`ADMIN`) dapat membuatkan pendaftaran untuk Wali Murid tertentu dengan menyertakan `parentId`. `parentId` harus user role `PARENT` yang aktif.
-- Pendaftaran buatan Wali Murid selalu berstatus `PENDING`.
-- Pendaftaran buatan Admin langsung berstatus `VERIFIED`; `reviewed_by = admin`, `reviewed_at = now`.
+- Endpoint create menerima **tepat salah satu**:
+  - `studentId` — mode **Anak Terdaftar**;
+  - `student` — mode **Anak Baru** (objek biodata siswa).
+  - Keduanya dikirim atau keduanya kosong → `400`.
+- Wali Murid (`PARENT`):
+  - Membuat pendaftaran untuk dirinya sendiri; `parent_id` selalu diambil dari user yang login.
+  - Mode `studentId`: siswa harus ada dan `students.parent_id = user.id`; siswa milik Wali Murid lain → `404`.
+  - Mode `student`: profil siswa baru dibuat dengan `parent_id = user.id`.
+- Admin (`ADMIN`):
+  - Mode `student`: wajib menyertakan `parentId` user role `PARENT` yang aktif; `parentId` tidak ada → `404`, bukan `PARENT`/tidak aktif → `400`.
+  - Mode `studentId`: boleh memilih siswa mana pun; bila `parentId` dikirim harus sama dengan `student.parent_id` (mismatch → `400`), bila tidak dikirim wali mengikuti data siswa.
+- Mode **Anak Terdaftar**: tidak membuat baris `students` baru; validasi dan insert pendaftaran saja. Satu siswa boleh memiliki banyak pendaftaran; tidak ada penolakan duplikasi pendaftaran.
+- Mode **Anak Baru**: dalam satu transaksi insert `students`, `student_registrations`, `registration_schedule_slots`, dan `registration_schedule_slot_subjects`.
+- Status: pendaftaran oleh `PARENT` selalu `PENDING`; oleh `ADMIN` langsung `VERIFIED` (`reviewed_by = admin`, `reviewed_at = now`).
 - Data validasi:
-  - `gradeId` harus ada; jenjang diambil dari `grades.level_id`.
+  - `gradeId` harus ada; jenjang diambil dari `grades.level_id` (pada mode existing diambil dari siswa terpilih).
   - `scheduleSlots`: minimal 1 dan maksimal 7 slot; `dayOfWeek` 1–7; `startTime` wajib berformat `HH:mm`.
   - Setiap slot memiliki `subjectIds`: minimal 1 UUID unik, mapel harus ada, aktif, dan berpasangan dengan jenjang siswa di `subject_levels`.
   - Tidak ada `endTime` di request. Backend me-resolve tarif jenjang yang berlaku pada tanggal berjalan (`effective_from <= CURRENT_DATE`, urut `effective_from desc`) untuk mengambil `sessionDurationMinutes`; `endTime = startTime + sessionDurationMinutes`. Tarif jenjang tidak ditemukan → gagal validasi. Slot yang melewati 24:00 atau overlap dengan slot lain pada hari yang sama → `400`.
@@ -137,23 +149,27 @@ Aturan transisi:
 
 - `verify` dan `reject` hanya berlaku untuk status `PENDING`; selain itu → `409`.
 - `reject` wajib menyertakan `reason`; `rejection_reason` disimpan, `reviewed_by` dan `reviewed_at` diisi.
-- `resubmit` hanya berlaku untuk status `REJECTED`; status menjadi `PENDING`, `rejection_reason` menjadi `NULL`, `reviewed_by` dan `reviewed_at` menjadi `NULL`, `submitted_at` diperbarui.
+- `resubmit` hanya berlaku untuk status `REJECTED`; status menjadi `PENDING`, `rejection_reason` menjadi `NULL`, `reviewed_by` dan `reviewed_at` menjadi `NULL`, `submitted_at` diperbarui. Saat resubmit, validasi ulang mapel–jenjang seluruh slot terhadap jenjang siswa saat ini, tarif aktif, `endTime`, overlap, dan batas 24:00; bila tidak valid → `400`/`409` dan status tetap `REJECTED`.
 - `PATCH` oleh Wali Murid hanya diizinkan saat status `PENDING` atau `REJECTED`. `PATCH` oleh Admin diizinkan pada semua status.
-- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah data siswa maupun pendaftaran.
-- Jika `PATCH` mengubah `gradeId` atau `scheduleSlots`, validasi mapel–jenjang setiap slot dilakukan ulang dan `endTime` seluruh slot final dihitung ulang menggunakan durasi tarif jenjang terbaru; bila ada slot yang overlap atau mapel tidak tersedia → `400`.
-- `scheduleSlots` yang dikirim pada `PATCH` menggantikan seluruh slot lama beserta relasi mapelnya.
+- Setelah `VERIFIED`, Wali Murid tidak dapat mengubah jadwal pendaftaran; Admin masih dapat mengubah jadwal pendaftaran.
+- `PATCH /registrations/:id` hanya menerima `scheduleSlots` (opsional); biodata siswa tidak diubah melalui endpoint ini. Perubahan profil siswa termasuk `gradeId` melalui `PATCH /students/:id` (SPEC 12).
+- Jika `scheduleSlots` dikirim, validasi mapel–jenjang setiap slot dilakukan ulang terhadap jenjang siswa saat ini dan `endTime` seluruh slot final dihitung ulang menggunakan durasi tarif jenjang terbaru; bila ada slot yang overlap atau mapel tidak tersedia → `400`.
+- `scheduleSlots` yang dikirim pada `PATCH` menggantikan seluruh slot lama beserta relasi mapelnya; `sessionsPerWeek` dihitung ulang.
 - Data pendaftaran yang ditolak tetap dapat diedit; `PATCH` tidak otomatis mengubah status.
 
-### Kenaikan kelas / ganti semester
+### Kenaikan kelas / ganti semester & perubahan jenjang
 
-- Tidak ada pendaftaran ulang dan tidak ada pendaftaran baru.
-- Admin mengubah data siswa yang diperlukan (misalnya `gradeId`, `schoolName`, alamat/koordinat, atau data pendaftaran lain) melalui `PATCH /registrations/:id`.
-- Perubahan `gradeId` tidak mengubah status pendaftaran (`VERIFIED` tetap), `reviewed_by`, maupun `reviewed_at`.
-- Jika `gradeId` berubah ke jenjang lain, seluruh mapel pada setiap slot jadwal harus tetap tersedia untuk jenjang baru dan durasi slot mengikuti durasi jenjang baru; jika tidak, `PATCH` ditolak `400` sampai `scheduleSlots` diperbarui.
+- Kenaikan kelas dalam jenjang yang sama tidak memerlukan pendaftaran ulang/baru dan tidak menghentikan jadwal rutin aktif.
+- Perubahan profil siswa termasuk `gradeId` dilakukan melalui `PATCH /students/:id` (SPEC 12), bukan melalui `PATCH /registrations/:id`. Status pendaftaran, `reviewed_by`, dan `reviewed_at` tidak berubah.
+- Jika `gradeId` berubah ke jenjang berbeda:
+  - seluruh pendaftaran `PENDING`/`VERIFIED` siswa divalidasi ulang: mapel tiap slot harus tersedia untuk jenjang baru, `endTime` dihitung ulang sesuai durasi jenjang baru, dan slot tidak boleh overlap/melewati 24:00 (SPEC 12);
+  - oleh Wali Murid hanya diizinkan bila siswa belum memiliki pendaftaran `VERIFIED`;
+  - oleh Admin, seluruh jadwal rutin aktif siswa otomatis dihentikan efektif tanggal perubahan (adjustment `TERMINATION`), accepted offer ditandai `superseded`, tawaran pending dibatalkan, dan permohonan pending pada slot terdampak dibatalkan.
+- Sesi `COMPLETED` sebelum perubahan tidak berubah; sesi `PENDING_VERIFICATION` tetap diverifikasi memakai snapshot jenjang sesi (SPEC 07/12).
 
 ### Hak Akses
 
-- `PARENT`: hanya data miliknya sendiri (`students.parent_id = user.id`), membaca semua status, mengubah saat `PENDING`/`REJECTED`, dan resubmit.
+- `PARENT`: hanya data miliknya sendiri (`students.parent_id = user.id`), membaca semua status, mengubah pendaftaran saat `PENDING`/`REJECTED`, dan resubmit. CRUD profil anak diatur SPEC 12.
 - `ADMIN`: seluruh data dan seluruh aksi.
 - `TUTOR`: tidak memiliki akses pada modul ini.
 - Akses `PARENT` ke data milik orang lain → `403` atau `404` (implementasi wajib konsisten; rekomendasi `404` untuk menghindari kebocoran keberadaan data).
@@ -163,31 +179,47 @@ Aturan transisi:
 ### `POST /registrations`
 
 - Akses: `PARENT`, `ADMIN`.
-- Body:
-  ```json
-  {
-    "parentId": "uuid (wajib untuk ADMIN, diabaikan untuk PARENT)",
-    "student": {
-      "name": "string 2-120",
-      "gender": "MALE | FEMALE",
-      "birthDate": "YYYY-MM-DD",
-      "schoolName": "string maks 160",
-      "gradeId": "uuid",
-      "address": "string",
-      "latitude": 0,
-      "longitude": 0,
-      "identityNotes": "string opsional"
-    },
-    "scheduleSlots": [
-      { "dayOfWeek": 1, "startTime": "16:00", "subjectIds": ["uuid-kimia", "uuid-fisika"] },
-      { "dayOfWeek": 3, "startTime": "16:00", "subjectIds": ["uuid-matematika", "uuid-biologi"] },
-      { "dayOfWeek": 5, "startTime": "16:00", "subjectIds": ["uuid-ekonomi"] }
-    ]
-  }
-  ```
-- Perilaku: dalam transaksi, insert `students`, `student_registrations` (`sessions_per_week = scheduleSlots.length`), `registration_schedule_slots` (dengan `endTime` hasil hitung durasi jenjang), dan `registration_schedule_slot_subjects`.
+- Body memilih tepat salah satu mode:
+  - **Anak Terdaftar**:
+    ```json
+    {
+      "parentId": "uuid (opsional ADMIN; jika dikirim harus sama dengan parent_id siswa)",
+      "studentId": "uuid",
+      "scheduleSlots": [
+        { "dayOfWeek": 1, "startTime": "16:00", "subjectIds": ["uuid-kimia", "uuid-fisika"] },
+        { "dayOfWeek": 3, "startTime": "16:00", "subjectIds": ["uuid-matematika", "uuid-biologi"] },
+        { "dayOfWeek": 5, "startTime": "16:00", "subjectIds": ["uuid-ekonomi"] }
+      ]
+    }
+    ```
+  - **Anak Baru**:
+    ```json
+    {
+      "parentId": "uuid (wajib untuk ADMIN, diabaikan untuk PARENT)",
+      "student": {
+        "name": "string 2-120",
+        "gender": "MALE | FEMALE",
+        "birthDate": "YYYY-MM-DD",
+        "schoolName": "string maks 160",
+        "gradeId": "uuid",
+        "address": "string",
+        "latitude": 0,
+        "longitude": 0,
+        "identityNotes": "string opsional"
+      },
+      "scheduleSlots": [
+        { "dayOfWeek": 1, "startTime": "16:00", "subjectIds": ["uuid-kimia", "uuid-fisika"] },
+        { "dayOfWeek": 3, "startTime": "16:00", "subjectIds": ["uuid-matematika", "uuid-biologi"] },
+        { "dayOfWeek": 5, "startTime": "16:00", "subjectIds": ["uuid-ekonomi"] }
+      ]
+    }
+    ```
+- Perilaku:
+  - Mode `studentId`: validasi kepemilikan/akses siswa; insert `student_registrations`, `registration_schedule_slots` (dengan `endTime` hasil hitung durasi jenjang siswa), dan `registration_schedule_slot_subjects` dalam transaksi. Tidak insert `students`.
+  - Mode `student`: dalam transaksi, insert `students`, `student_registrations`, `registration_schedule_slots`, dan `registration_schedule_slot_subjects`.
+  - `sessions_per_week = scheduleSlots.length`.
 - Response `201`: detail pendaftaran (lihat bagian 5).
-- Error: `400` validasi (termasuk mapel tidak tersedia untuk jenjang siswa, slot overlap, atau `parentId` bukan user `PARENT` aktif); `403` role tidak diizinkan; `404` grade/subject/parent tidak ada; `409` tarif jenjang untuk tanggal berjalan belum tersedia atau data duplikat.
+- Error: `400` validasi (termasuk kedua/ketiadaan `studentId` dan `student`, mapel tidak tersedia untuk jenjang siswa, slot overlap, `parentId` bukan user `PARENT` aktif, atau `parentId` tidak cocok dengan pemilik siswa); `403` role tidak diizinkan; `404` grade/subject/siswa/parent tidak ada atau siswa bukan milik Wali Murid; `409` tarif jenjang untuk tanggal berjalan belum tersedia atau data duplikat.
 
 ### `GET /registrations`
 
@@ -207,18 +239,20 @@ Aturan transisi:
 ### `PATCH /registrations/:id`
 
 - Akses: `PARENT` (pemilik, status `PENDING`/`REJECTED`), `ADMIN` (semua status).
-- Body: sebagian field yang sama dengan create (tanpa `parentId`; `student` boleh sebagian; tidak ada `subjects` atau `sessionsPerWeek`).
-- Perilaku: update data siswa dan/atau `scheduleSlots`; `scheduleSlots` jika dikirim menggantikan seluruh slot dan mapel per slot lama. `sessionsPerWeek` dihitung ulang dari jumlah slot final; `endTime` seluruh slot final dihitung ulang dari durasi tarif jenjang.
+- Body: `{ "scheduleSlots"?: [...] }` (format slot sama dengan create; biodata siswa tidak diterima di endpoint ini).
+- Perilaku: update `scheduleSlots`; jika dikirim, menggantikan seluruh slot dan mapel per slot lama. `sessionsPerWeek` dihitung ulang dari jumlah slot final; `endTime` seluruh slot final dihitung ulang dari durasi tarif jenjang siswa saat ini. Validasi mapel–jenjang dan overlap dijalankan ulang.
+- Perubahan profil siswa termasuk `gradeId` dilakukan melalui `PATCH /students/:id` (SPEC 12).
 - Response `200`: detail pendaftaran terbaru.
-- Error: `400`, `403`, `404`, `409` perubahan tidak diizinkan pada status saat ini.
+- Error: `400`, `403`, `404`, `409` perubahan tidak diizinkan pada status saat ini atau tarif jenjang belum tersedia.
 
 ### `POST /registrations/:id/resubmit`
 
 - Akses: `PARENT` (pemilik), `ADMIN`.
 - Body: tidak ada.
 - Syarat: status `REJECTED`.
+- Perilaku: validasi ulang mapel–jenjang seluruh slot terhadap jenjang siswa saat ini, tarif aktif, `endTime`, overlap, dan batas 24:00. Bila valid, set status menjadi `PENDING`; bila gagal, `400`/`409` dan status tetap `REJECTED`.
 - Response `200`: detail pendaftaran dengan status `PENDING`.
-- Error: `404`, `409` status bukan `REJECTED`.
+- Error: `404`, `409` status bukan `REJECTED` atau tarif belum tersedia; `400` slot/mapel tidak valid untuk jenjang saat ini.
 
 ### `POST /registrations/:id/verify`
 
@@ -316,7 +350,9 @@ Catatan status: `status` adalah status verifikasi; `workflowStatus` diturunkan d
 
 - Setiap slot `scheduleSlots` siswa `VERIFIED` menjadi unit kerja modul Pencocokan & Tawaran Tutor: kandidat tutor dihitung per slot berdasarkan mapel slot, hari/rentang jam slot, dan jarak; Admin memplot slot ke tutor dan mengirim tawaran per slot.
 - Slot yang diterima tutor menjadi sumber jadwal rutin pada modul Sesi Les; `dayOfWeek`, `startTime`, `endTime`, dan mapel slot disalin sebagai snapshot jadwal rutin.
-- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects`, menghitung `endTime` slot dari durasi tarif jenjang, dan me-resolve tarif pada catatan sesi les. Perubahan `gradeId` karena naik kelas langsung memengaruhi resolusi tarif catatan sesi berikutnya; sesi `COMPLETED` lama tetap memakai snapshot.
+- Data jenjang siswa (`grade -> level`) dipakai untuk mencocokkan `tutor_subjects`, menghitung `endTime` slot dari durasi tarif jenjang, dan me-resolve tarif pada catatan sesi les baru. Catatan sesi menyimpan snapshot jenjang saat absensi dicatat (SPEC 07/12); sesi `PENDING_VERIFICATION` dan `COMPLETED` memakai snapshot jenjang tersebut, sehingga perubahan jenjang setelahnya tidak mengubah sesi lama.
+- Perubahan jenjang oleh Admin menghentikan seluruh jadwal rutin aktif siswa dan membatalkan tawaran pending/tawaran accepted lama (SPEC 12); Admin memplot ulang tutor melalui modul Pencocokan & Tawaran.
+- Profil siswa independen dikelola melalui modul Data Siswa (SPEC 12).
 - Data lokasi siswa dipakai untuk perhitungan jarak tutor.
 
 ## 7. Test yang Disyaratkan
@@ -328,8 +364,13 @@ Catatan status: `status` adalah status verifikasi; `workflowStatus` diturunkan d
 - Transisi status valid dan penolakan transisi tidak valid (`409`).
 - PARENT tidak dapat mengakses/mengubah data milik Wali Murid lain.
 - PARENT tidak dapat mengubah pendaftaran `VERIFIED`.
-- ADMIN dapat memperbarui data siswa termasuk `gradeId` setelah `VERIFIED` tanpa membuat pendaftaran baru; mapel per slot dan `endTime` divalidasi ulang.
-- Resubmit membersihkan alasan penolakan dan kembali `PENDING`.
+- Mode `studentId` tidak membuat `students` baru; siswa yang sama dapat memiliki banyak pendaftaran.
+- Mode `student` membuat siswa + pendaftaran dalam satu transaksi; kegagalan validasi membatalkan semuanya.
+- Ketiadaan/kelebihan `studentId` dan `student` ditolak `400`; Wali Murid tidak dapat memilih siswa milik Wali Murid lain (`404`).
+- ADMIN memilih siswa existing tanpa `parentId`; `parentId` yang tidak cocok dengan pemilik siswa ditolak `400`.
+- `PATCH /registrations/:id` hanya mengubah `scheduleSlots`; biodata siswa dan `gradeId` diubah lewat `PATCH /students/:id` (SPEC 12).
+- Kenaikan kelas dalam jenjang sama tidak menghentikan jadwal; perubahan jenjang oleh Admin menghentikan seluruh jadwal rutin aktif dan membatalkan tawaran/permohonan terkait (SPEC 12).
+- Resubmit membersihkan alasan penolakan dan kembali `PENDING`; resubmit memvalidasi ulang mapel/slot terhadap jenjang siswa saat ini.
 - Filter list `status`, `gradeId`, `search`, serta pembatasan data `PARENT`.
 
 ## 8. File Implementasi

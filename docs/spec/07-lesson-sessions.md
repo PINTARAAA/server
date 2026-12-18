@@ -1,6 +1,7 @@
 # 07 — Sesi Les, Absensi, Verifikasi, Tagihan & Honor
 
 **Status:** Implemented
+**Revisi SPEC 12:** Sudah diimplementasikan (snapshot `student_level_id`, verifikasi memakai snapshot, penghentian jadwal otomatis).
 **Fase:** 5
 **Rujukan PRD:** Bagian 9 & 10
 
@@ -16,9 +17,12 @@
    - Sesi berstatus `PENDING_VERIFICATION` sampai **Tutor dan Wali Murid** sama-sama memverifikasi melalui aplikasi. Setelah keduanya memverifikasi, status menjadi `COMPLETED`.
    - Tagihan Wali Murid dan honor Tutor dihitung hanya dari sesi `COMPLETED`; `PENDING_VERIFICATION`/`ABSENT`/`CANCELLED` tidak ditagihkan dan tidak menghasilkan honor.
    - Pembayaran aktual belum termasuk ruang lingkup.
-3. **Jadwal efektif & permohonan**
+3. **Jadwal efektif, permohonan & perubahan jenjang**
    - Perubahan jadwal, cuti, dan berhenti les diatur di SPEC 09 (`09-permohonan.md`) melalui `schedule_slot_adjustments`; data jadwal rutin dasar (`lesson_schedule_slots`) tidak diubah.
+   - Perubahan jenjang siswa oleh Admin (SPEC 12) membuat adjustment `TERMINATION` otomatis pada seluruh jadwal rutin aktif siswa efektif tanggal perubahan; absensi memakai resolusi jadwal efektif yang sama.
    - Absensi dan listing jadwal membaca jadwal efektif slot pada tanggal terkait (`resolveEffectiveSchedule`).
+4. **Snapshot jenjang sesi**
+   - Setiap catatan sesi menyimpan jenjang siswa saat absensi dicatat (`student_level_id`); verifikasi sesi `PENDING_VERIFICATION` memakai snapshot jenjang tersebut, bukan jenjang siswa terkini.
 
 ## 2. Data Model
 
@@ -91,6 +95,7 @@ Catatan kejadian sesi les nyata; dibuat saat absensi diisi dari slot jadwal ruti
 | `assignment_id` | uuid | Not null, FK `student_assignments.id`, restrict |
 | `schedule_slot_id` | uuid | Nullable, FK `lesson_schedule_slots.id`, set null; asal slot jadwal rutin |
 | `schedule_adjustment_id` | uuid | Nullable, FK `schedule_slot_adjustments.id`, set null; adjustment jadwal efektif yang dipakai saat absensi (null bila memakai pola asal) |
+| `student_level_id` | uuid | Not null, FK `education_levels.id`, restrict; snapshot jenjang siswa saat absensi dicatat |
 | `session_date` | date | Not null; tanggal nyata sesi les |
 | `start_time` | time | Not null; snapshot dari jam efektif slot jadwal rutin (atau adjustment) |
 | `end_time` | time | Nullable; snapshot dari jam efektif slot jadwal rutin (atau adjustment) |
@@ -127,6 +132,7 @@ Index:
 - `lesson_sessions_assignment_id_idx(assignment_id)`
 - `lesson_sessions_schedule_slot_id_idx(schedule_slot_id)`
 - `lesson_sessions_schedule_adjustment_id_idx(schedule_adjustment_id)`
+- `lesson_sessions_student_level_id_idx(student_level_id)`
 - `lesson_sessions_session_date_idx(session_date)`
 - `lesson_sessions_status_idx(status)`
 
@@ -182,7 +188,7 @@ Aturan turunan:
 - Saat `status = PRESENT`:
   - `material` wajib diisi (trim tidak kosong).
   - Wajib tepat satu `photo` dengan tipe `image/jpeg`, `image/png`, atau `image/webp`, ukuran maksimal 5 MB.
-  - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari jadwal efektif, mengisi `schedule_adjustment_id` bila memakai adjustment (null bila pola asal), menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
+  - Sistem membuat `lesson_sessions` berstatus `PENDING_VERIFICATION`, menyalin `start_time`/`end_time` dari jadwal efektif, mengisi `schedule_adjustment_id` bila memakai adjustment (null bila pola asal), menyimpan `student_level_id` dari jenjang siswa saat absensi dicatat, menyalin mapel slot ke `lesson_session_subjects`, menyimpan materi, dan mengunggah foto ke storage (key `lesson-sessions/<sessionId>/<uuid>.<ext>`).
   - Jika pelaku adalah Tutor, `tutor_verified_by`/`tutor_verified_at` diisi saat itu juga, dan setelah transaksi sukses sistem mengirim email notifikasi verifikasi ke Wali Murid pemilik siswa (dilewati jika email kosong). Jika pelaku adalah Admin, verifikasi Tutor tetap kosong dan email tidak dikirim.
   - Jika transaksi database gagal setelah upload, file foto dihapus kembali.
 - Saat `status = ABSENT` atau `CANCELLED`:
@@ -206,14 +212,15 @@ Aturan turunan:
 - Verifikasi bersifat idempoten: jika pihak tersebut sudah terverifikasi, permintaan mengembalikan data sesi tanpa mengubah apa pun.
 - Verifikasi hanya diizinkan saat status `PENDING_VERIFICATION`; status lain ditolak (`409`).
 - Saat verifikasi kedua pihak sudah lengkap:
-  1. Tentukan jenjang siswa dari `assignment -> registration -> student -> grade -> level`.
-  2. Cari tarif yang berlaku pada `session_date` (`effective_from <= session_date`, urut `effective_from desc`, ambil satu).
+  1. Ambil jenjang dari kolom snapshot `lesson_sessions.student_level_id` (bukan jenjang siswa saat ini).
+  2. Cari tarif yang berlaku pada `session_date` untuk jenjang snapshot tersebut (`effective_from <= session_date`, urut `effective_from desc`, ambil satu).
   3. Jika tarif tidak ditemukan → `409`; perubahan dibatalkan dan sesi tetap `PENDING_VERIFICATION`.
   4. Simpan snapshot `tariff_id`, `price_per_session`, `tutor_fee`, `session_duration_minutes` dan ubah status menjadi `COMPLETED`.
-- Penentuan tarif mengikuti `session_date`, bukan `recorded_at` maupun waktu verifikasi.
+- Penentuan tarif mengikuti `session_date` dan snapshot jenjang sesi, bukan `recorded_at`, waktu verifikasi, maupun jenjang siswa terkini.
+- Perubahan jenjang siswa setelah absensi dicatat tidak mengubah `student_level_id`; sesi `PENDING_VERIFICATION` tetap diverifikasi dengan jenjang lama. Sesi `COMPLETED` memakai snapshot tarif/honor yang sudah tersimpan.
 - Perubahan tarif master setelah sesi `COMPLETED` tidak mengubah snapshot sesi tersebut.
 - Admin tidak memverifikasi atas nama pihak mana pun. Admin dapat mengoreksi absensi melalui `PATCH /sessions/:id/attendance`:
-  - Status tujuan `COMPLETED` hanya boleh jika kedua verifikasi sudah terisi dan materi/foto ada; snapshot tarif dihitung ulang sesuai `session_date`.
+  - Status tujuan `COMPLETED` hanya boleh jika kedua verifikasi sudah terisi dan materi/foto ada; snapshot tarif dihitung ulang sesuai `session_date` dan `student_level_id` snapshot sesi.
   - Status tujuan `PENDING_VERIFICATION` memerlukan materi/foto yang ada; snapshot tarif dikosongkan dan verifikasi kedua pihak direset.
   - Status tujuan `ABSENT`/`CANCELLED` mengosongkan snapshot tarif dan verifikasi (materi/foto lama tetap disimpan sebagai jejak audit).
   - `recorded_by`/`recorded_at` diperbarui ke Admin yang melakukan koreksi.
@@ -267,7 +274,7 @@ Tidak ada endpoint untuk membuat/mengganti/menghapus jadwal rutin secara manual;
 
 - Akses: `ADMIN`, `TUTOR` pemilik assignment slot.
 - Body: `multipart/form-data` dengan `sessionDate` (`YYYY-MM-DD`), `status` (`PRESENT | ABSENT | CANCELLED`), `material` (wajib untuk `PRESENT`), `photo` (wajib 1 file untuk `PRESENT`, maks 5 MB, JPEG/PNG/WebP).
-- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel dan snapshot jam efektif; untuk `PRESENT` menyimpan materi + foto, memberi status `PENDING_VERIFICATION`, dan mengisi verifikasi Tutor bila pelaku Tutor.
+- Perilaku: membuat record `lesson_sessions` untuk slot rutin pada tanggal tersebut beserta snapshot mapel, snapshot jam efektif, dan snapshot jenjang siswa (`student_level_id` diambil dari `student -> grade -> level` saat absensi dicatat); untuk `PRESENT` menyimpan materi + foto, memberi status `PENDING_VERIFICATION`, dan mengisi verifikasi Tutor bila pelaku Tutor.
 - Response `201`: `LessonSession`.
 - Error: `400`, `403`, `404`, `409` (slot nonaktif, tanggal terblokir cuti/berhenti, hari tidak sesuai jadwal efektif, duplikat slot+tanggal, tanggal tidak valid, atau data bentrok).
 
@@ -404,12 +411,14 @@ LessonSession {
 
 - Slot jadwal rutin berasal dari `registration_schedule_slots` dan `registration_schedule_slot_subjects` (modul Pendaftaran Siswa).
 - Penerimaan tawaran per slot pada modul Pencocokan & Tawaran membuat/menambah `lesson_schedules` dan `lesson_schedule_slots`; tidak membuat `lesson_sessions`.
-- Tarif master dari `education_level_tariffs`: `session_duration_minutes` jenjang dipakai menghitung `end_time` slot pendaftaran; snapshot tarif berdasarkan `session_date` dipakai saat sesi menjadi `COMPLETED`.
+- Tarif master dari `education_level_tariffs`: `session_duration_minutes` jenjang dipakai menghitung `end_time` slot pendaftaran; snapshot tarif berdasarkan `session_date` dan `lesson_sessions.student_level_id` dipakai saat sesi menjadi `COMPLETED`.
+- Perubahan jenjang siswa (SPEC 12) menghentikan seluruh jadwal rutin aktif siswa melalui adjustment `TERMINATION` otomatis; sesi yang sudah tercatat tetap memakai snapshot jenjangnya masing-masing.
 - Satu pendaftaran dapat memiliki beberapa assignment tutor; setiap assignment memiliki jadwal rutin sendiri dan dapat memiliki beberapa slot mingguan.
 - Mapel catatan sesi berasal dari snapshot mapel slot jadwal rutin, bukan dari daftar mapel terpisah di pendaftaran.
 - Foto dokumentasi memakai infrastruktur storage (`STORAGE_DRIVER=local|s3`); modul sesi bergantung pada `StorageModule`.
 - Modul Permohonan (SPEC 09) menulis `schedule_slot_adjustments`, `lesson_requests`, dan `activity_logs`; modul sesi membaca adjustment untuk resolusi jadwal efektif dan mengisi `lesson_sessions.schedule_adjustment_id`.
 - Persetujuan `TERMINATION` oleh Tutor dapat menandai accepted offer `superseded` (SPEC 06/09); slot lama tetap ada tetapi terblokir oleh adjustment `TERMINATION`.
+- Perubahan jenjang siswa oleh Admin (SPEC 12) membuat adjustment `TERMINATION` `source = STUDENT_LEVEL_CHANGE` dan menandai accepted offer `superseded`; tawaran `PENDING` terkait dibatalkan (`CANCELLED`).
 
 ## 7. Test yang Disyaratkan
 
@@ -423,8 +432,10 @@ LessonSession {
 - Absensi `PRESENT` oleh Tutor mengirim email verifikasi ke Wali Murid berisi data sesi dan link detail; absensi `ABSENT`/`CANCELLED` dan submit oleh Admin tidak mengirim email; Wali tanpa email dilewati.
 - Absensi `PRESENT` tanpa materi, tanpa foto, tipe foto tidak diizinkan, atau ukuran berlebih ditolak (`400`).
 - Absensi slot nonaktif, duplikat slot+tanggal, tanggal masa depan (`PRESENT`/`ABSENT`), atau tanggal yang tidak sesuai hari slot ditolak (`400`/`409`).
-- Absensi `ABSENT`/`CANCELLED` disimpan tanpa materi/foto/snapshot dan tidak memerlukan verifikasi.
-- Verifikasi Tutor dan Wali (dalam urutan apa pun) mengubah sesi menjadi `COMPLETED` dengan snapshot tarif sesuai `session_date`; jika tarif tidak ditemukan → `409`.
+- Absensi `ABSENT`/`CANCELLED` disimpan tanpa materi/foto/snapshot tarif dan tidak memerlukan verifikasi; `student_level_id` tetap diisi dari jenjang siswa saat absensi dicatat.
+- Verifikasi Tutor dan Wali (dalam urutan apa pun) mengubah sesi menjadi `COMPLETED` dengan snapshot tarif sesuai `session_date` dan `student_level_id` sesi; jika tarif tidak ditemukan → `409`.
+- Sesi `PENDING_VERIFICATION` yang dibuat sebelum perubahan jenjang siswa tetap diverifikasi memakai snapshot jenjang lama (`student_level_id`); sesi `COMPLETED` sebelum perubahan tidak berubah.
+- Snapshot jenjang sesi tidak berubah saat jenjang siswa diubah melalui SPEC 12.
 - Verifikasi hanya untuk pemilik sesi; bukan pemilik → `403`; sesi non-pending → `409`.
 - Mengubah `COMPLETED` menjadi `ABSENT`/`CANCELLED` (koreksi Admin) menghapus snapshot dan verifikasi serta mengeluarkan sesi dari laporan.
 - Admin tidak dapat menetapkan `COMPLETED` sebelum kedua pihak memverifikasi.

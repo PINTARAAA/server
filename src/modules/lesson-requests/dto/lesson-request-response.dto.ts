@@ -8,8 +8,17 @@ export class ScheduleSlotAdjustmentDto {
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   scheduleSlotId!: string;
 
-  @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
-  requestId!: string;
+  @ApiProperty({
+    example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c',
+    nullable: true,
+  })
+  requestId!: string | null;
+
+  @ApiProperty({
+    enum: ['LESSON_REQUEST', 'STUDENT_LEVEL_CHANGE'],
+    example: 'LESSON_REQUEST',
+  })
+  source!: 'LESSON_REQUEST' | 'STUDENT_LEVEL_CHANGE';
 
   @ApiProperty({
     enum: ['TEMPORARY_CHANGE', 'PERMANENT_CHANGE', 'LEAVE', 'TERMINATION'],

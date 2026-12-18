@@ -22,6 +22,6 @@ import { LessonRequestsService } from './services/lesson-requests.service.js';
     LessonRequestDecisionsService,
     LessonRequestNotificationsService,
   ],
-  exports: [LessonRequestExpiryService],
+  exports: [LessonRequestExpiryService, ActivityLogsService],
 })
 export class LessonRequestsModule {}

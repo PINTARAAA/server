@@ -7,7 +7,9 @@ import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
   registrationScheduleSlotSubjects,
+  registrationScheduleSlots,
   studentRegistrations,
+  students,
 } from '../../infrastructure/database/schema/index.js';
 import { RegistrationsService } from './registrations.service.js';
 
@@ -385,6 +387,100 @@ describe('RegistrationsService create', () => {
     );
     expect(transaction).not.toHaveBeenCalled();
   });
+
+  it('requires exactly one of studentId or student', async () => {
+    const { service, transaction } = buildService({});
+    await expect(
+      service.create(parentUser, parentCreateDto({ student: undefined })),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.create(
+        parentUser,
+        parentCreateDto({ studentId: 'student-1' }),
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('creates a registration from an existing student without inserting students', async () => {
+    const { service, txMock } = buildService({
+      txSelectResults: [
+        [
+          {
+            student: studentRow,
+            grade: gradeRow,
+            level: levelRow,
+          },
+        ],
+        [{ sessionDurationMinutes: 90 }],
+        [{ id: 'subject-1' }],
+        [{ subjectId: 'subject-1' }],
+      ],
+      txInsertResults: [
+        [{ id: 'registration-2' }],
+        [{ id: 'slot-1' }],
+        undefined,
+      ],
+      selectResults: defaultDetailResults(),
+    });
+
+    const result = await service.create(
+      parentUser,
+      parentCreateDto({ student: undefined, studentId: 'student-1' }),
+    );
+
+    expect(result.id).toBe('reg-1');
+    expect(
+      txMock.insertCalls.some((call) => call.table === students),
+    ).toBe(false);
+    const registrationInsert = txMock.insertCalls.find(
+      (call) => call.table === studentRegistrations,
+    );
+    expect(registrationInsert?.values.studentId).toBe('student-1');
+  });
+
+  it('rejects PARENT selecting another parent student', async () => {
+    const { service } = buildService({
+      txSelectResults: [
+        [
+          {
+            student: { ...studentRow, parentId: 'other-parent' },
+            grade: gradeRow,
+            level: levelRow,
+          },
+        ],
+      ],
+    });
+    await expect(
+      service.create(
+        parentUser,
+        parentCreateDto({ student: undefined, studentId: 'student-1' }),
+      ),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rejects ADMIN mismatch parentId in existing student mode', async () => {
+    const { service } = buildService({
+      txSelectResults: [
+        [
+          {
+            student: studentRow,
+            grade: gradeRow,
+            level: levelRow,
+          },
+        ],
+      ],
+    });
+    await expect(
+      service.create(adminUser, {
+        ...parentCreateDto({
+          student: undefined,
+          studentId: 'student-1',
+        }),
+        parentId: 'other-parent',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });
 
 describe('RegistrationsService access and update', () => {
@@ -408,9 +504,7 @@ describe('RegistrationsService access and update', () => {
     ).rejects.toThrow(ConflictException);
   });
 
-  it('allows ADMIN to change gradeId after VERIFIED and recomputes endTime', async () => {
-    const grade2 = { ...gradeRow, id: 'grade-2', levelId: 'level-2', name: 'Kelas 10' };
-    const level2 = { ...levelRow, id: 'level-2', code: 'SMA', name: 'SMA' };
+  it('updates scheduleSlots and recomputes endTime without touching student', async () => {
     const { service, txMock } = buildService({
       txSelectResults: [
         [
@@ -421,34 +515,58 @@ describe('RegistrationsService access and update', () => {
             level: levelRow,
           },
         ],
-        [{ grade: grade2, level: level2 }],
-        [{ id: 'slot-1', dayOfWeek: 1, startTime: '15:00:00' }],
-        [{ slotId: 'slot-1', subjectId: 'subject-1' }],
         [{ sessionDurationMinutes: 120 }],
         [{ id: 'subject-1' }],
         [{ subjectId: 'subject-1' }],
-        [{ id: 'slot-1', dayOfWeek: 1, startTime: '15:00:00' }],
+        [],
+        [],
       ],
+      txInsertResults: [[{ id: 'slot-2' }]],
       selectResults: defaultDetailResults(
-        makeContext({
-          registration: { status: 'VERIFIED' },
-          student: { gradeId: 'grade-2' },
-          grade: grade2,
-          level: level2,
-        }),
+        makeContext({ registration: { status: 'VERIFIED' } }),
       ),
     });
 
     const result = await service.update(adminUser, 'reg-1', {
-      student: { gradeId: 'grade-2' },
+      scheduleSlots: [
+        { dayOfWeek: 1, startTime: '15:00', subjectIds: ['subject-1'] },
+      ],
     });
 
-    expect(result.student.gradeId).toBe('grade-2');
-    const registrationUpdate = txMock.updateCalls.find(
-      (call) => call.table === studentRegistrations,
+    expect(result.id).toBe('reg-1');
+    expect(
+      txMock.updateCalls.find((call) => call.table === studentRegistrations)
+        ?.values.sessionsPerWeek,
+    ).toBe(1);
+    expect(txMock.updateCalls.some((call) => call.table === students)).toBe(
+      false,
     );
-    expect(registrationUpdate?.values.status).toBeUndefined();
-    expect(registrationUpdate?.values.sessionsPerWeek).toBe(1);
+  });
+
+  it('rejects scheduleSlots update when slots already have offers or schedules', async () => {
+    const { service } = buildService({
+      txSelectResults: [
+        [
+          {
+            registration: { ...registrationRow, status: 'VERIFIED' },
+            student: studentRow,
+            grade: gradeRow,
+            level: levelRow,
+          },
+        ],
+        [{ sessionDurationMinutes: 90 }],
+        [{ id: 'subject-1' }],
+        [{ subjectId: 'subject-1' }],
+        [{ id: 'offer-1' }],
+      ],
+    });
+    await expect(
+      service.update(adminUser, 'reg-1', {
+        scheduleSlots: [
+          { dayOfWeek: 1, startTime: '15:00', subjectIds: ['subject-1'] },
+        ],
+      }),
+    ).rejects.toThrow(ConflictException);
   });
 });
 
@@ -494,13 +612,25 @@ describe('RegistrationsService status transitions', () => {
     expect(result.status).toBe('REJECTED');
 
     const resubmitted = buildService({
-      txSelectResults: [[makeContext({ registration: { status: 'REJECTED' } })]],
+      txSelectResults: [
+        [makeContext({ registration: { status: 'REJECTED' } })],
+        [{ id: 'slot-1', dayOfWeek: 1, startTime: '15:00:00' }],
+        [{ slotId: 'slot-1', subjectId: 'subject-1' }],
+        [{ sessionDurationMinutes: 90 }],
+        [{ id: 'subject-1' }],
+        [{ subjectId: 'subject-1' }],
+        [{ id: 'slot-1', dayOfWeek: 1, startTime: '15:00:00' }],
+      ],
       selectResults: defaultDetailResults(
         makeContext({ registration: { status: 'PENDING' } }),
       ),
     });
     const res = await resubmitted.service.resubmit(parentUser, 'reg-1');
     expect(res.status).toBe('PENDING');
+    const resubmitUpdate = resubmitted.txMock.updateCalls.find(
+      (call) => call.table === registrationScheduleSlots,
+    );
+    expect(resubmitUpdate?.values.endTime).toBe('16:30');
   });
 });
 

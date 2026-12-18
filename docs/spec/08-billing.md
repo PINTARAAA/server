@@ -1,6 +1,7 @@
 # 08 — Tagihan Bulanan, Invoice & Rekap Honor Tutor
 
 **Status:** Implemented
+**Catatan:** Perhitungan tarif sesi memakai snapshot jenjang sesi (SPEC 07/12); perubahan jenjang siswa tidak mengubah sesi yang sudah tercatat.
 **Fase:** 5
 **Rujukan PRD:** Bagian 9 (poin 10–14)
 
@@ -17,6 +18,7 @@
 - Pembayaran hanya dicatat oleh **Admin** dengan menandai invoice/rekap honor sebagai `PAID`. Pembayaran mandiri Wali Murid dan payment gateway di luar ruang lingkup.
 - Invoice tersedia in-app melalui `invoices/my`; saat billing run menerbitkan invoice, email notifikasi dikirim ke Wali Murid yang memiliki alamat email. Rekap honor tetap in-app melalui `tutor-payouts/my` tanpa email.
 - Sesi yang sudah masuk invoice **atau** sudah masuk payout terkunci dari koreksi absensi Admin.
+- Tagihan dan honor hanya membaca snapshot tarif/honor/durasi pada sesi `COMPLETED`; sesi `PENDING_VERIFICATION` yang diverifikasi memakai snapshot jenjang sesi (`student_level_id`, SPEC 07/12), sehingga perubahan jenjang siswa tidak mengubah nominal sesi yang sudah tercatat.
 
 ## 2. Data Model
 
