@@ -1,11 +1,11 @@
 import { Controller, Get, Param, ParseUUIDPipe } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { LessonSchedulesService } from './lesson-schedules.service.js';
-import { LessonScheduleDto } from './dto/lesson-schedule.dto.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { LessonSchedulesService } from '../services/lesson-schedules.service.js';
+import { LessonScheduleDto } from '../dto/lesson-schedule.dto.js';
 
 @ApiTags('sessions')
 @ApiBearerAuth('access-token')

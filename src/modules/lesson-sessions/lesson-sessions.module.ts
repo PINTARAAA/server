@@ -1,13 +1,13 @@
 import { Module } from '@nestjs/common';
 import { StorageModule } from '../../infrastructure/storage/storage.module.js';
-import { LessonReportsService } from './lesson-reports.service.js';
-import { LessonSchedulesService } from './lesson-schedules.service.js';
-import { LessonSessionsService } from './lesson-sessions.service.js';
-import { ReportsController } from './reports.controller.js';
-import { SchedulesController } from './schedules.controller.js';
-import { ScheduleAttendanceController } from './schedule-attendance.controller.js';
-import { SessionScheduleController } from './session-schedule.controller.js';
-import { SessionsController } from './sessions.controller.js';
+import { LessonReportsService } from './services/lesson-reports.service.js';
+import { LessonSchedulesService } from './services/lesson-schedules.service.js';
+import { LessonSessionsService } from './services/lesson-sessions.service.js';
+import { ReportsController } from './controllers/reports.controller.js';
+import { SchedulesController } from './controllers/schedules.controller.js';
+import { ScheduleAttendanceController } from './controllers/schedule-attendance.controller.js';
+import { SessionScheduleController } from './controllers/session-schedule.controller.js';
+import { SessionsController } from './controllers/sessions.controller.js';
 
 @Module({
   imports: [StorageModule],

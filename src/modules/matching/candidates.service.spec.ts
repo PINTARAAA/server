@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
-import { CandidatesService } from './candidates.service.js';
+import { CandidatesService } from './services/candidates.service.js';
 
 function createSelectChain(result: unknown[]) {
   const chain: any = {

@@ -9,11 +9,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, inArray, lte, type SQL } from 'drizzle-orm';
-import { isPgErrorCode } from '../../common/database/pg-error.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
-import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
-import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import { isPgErrorCode } from '../../../common/database/pg-error.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
+import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
   educationLevelTariffs,
@@ -28,21 +28,21 @@ import {
   students,
   subjects,
   users,
-} from '../../infrastructure/database/schema/index.js';
-import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
-import type { ListSessionsQueryDto } from './dto/list-sessions-query.dto.js';
-import type { SubmitAttendanceDto } from './dto/submit-attendance.dto.js';
-import type { UpdateSessionAttendanceDto } from './dto/update-session-attendance.dto.js';
+} from '../../../infrastructure/database/schema/index.js';
+import { STORAGE, type StorageService } from '../../../infrastructure/storage/storage.interface.js';
+import type { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
+import type { SubmitAttendanceDto } from '../dto/submit-attendance.dto.js';
+import type { UpdateSessionAttendanceDto } from '../dto/update-session-attendance.dto.js';
 import type {
   LessonSessionDto,
   LessonSessionSubjectDto,
-} from './dto/session-response.dto.js';
+} from '../dto/session-response.dto.js';
 import {
   ALLOWED_SESSION_PHOTO_MIME_TYPES,
   MAX_SESSION_PHOTO_BYTES,
   extensionForPhotoMimeType,
-} from './session-photo.util.js';
-import { normalizeTime, todayDateOnly } from './session-schedule.util.js';
+} from '../session-photo.util.js';
+import { normalizeTime, todayDateOnly } from '../session-schedule.util.js';
 
 type DbReader = Pick<DrizzleDB, 'select'>;
 

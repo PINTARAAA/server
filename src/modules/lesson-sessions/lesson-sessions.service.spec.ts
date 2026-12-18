@@ -12,7 +12,7 @@ import {
   lessonSessionSubjects,
 } from '../../infrastructure/database/schema/index.js';
 import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
-import { LessonSessionsService } from './lesson-sessions.service.js';
+import { LessonSessionsService } from './services/lesson-sessions.service.js';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
 

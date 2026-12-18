@@ -1,15 +1,15 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { OffersService } from './offers.service.js';
-import { ListOffersQueryDto } from './dto/list-offers-query.dto.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { OffersService } from '../services/offers.service.js';
+import { ListOffersQueryDto } from '../dto/list-offers-query.dto.js';
 import {
   OfferListResponseDto,
   TutorOfferDetailDto,
-} from './dto/offer-response.dto.js';
+} from '../dto/offer-response.dto.js';
 
 @ApiTags('offers')
 @ApiBearerAuth('access-token')

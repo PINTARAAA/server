@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
-import { OffersService } from './offers.service.js';
+import { OffersService } from './services/offers.service.js';
 
 const now = new Date('2026-01-01T00:00:00.000Z');
 

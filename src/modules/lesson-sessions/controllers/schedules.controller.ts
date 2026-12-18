@@ -6,16 +6,16 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { LessonSchedulesService } from './lesson-schedules.service.js';
-import { ListSchedulesQueryDto } from './dto/list-schedules-query.dto.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { LessonSchedulesService } from '../services/lesson-schedules.service.js';
+import { ListSchedulesQueryDto } from '../dto/list-schedules-query.dto.js';
 import {
   ScheduleDetailDto,
   ScheduleListResponseDto,
-} from './dto/schedule-response.dto.js';
+} from '../dto/schedule-response.dto.js';
 
 @ApiTags('schedules')
 @ApiBearerAuth('access-token')

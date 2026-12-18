@@ -1,7 +1,7 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
-import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
   grades,
@@ -14,20 +14,20 @@ import {
   tutorProfiles,
   tutorSubjects,
   users,
-} from '../../infrastructure/database/schema/index.js';
-import type { ListCandidatesQueryDto } from './dto/list-candidates-query.dto.js';
+} from '../../../infrastructure/database/schema/index.js';
+import type { ListCandidatesQueryDto } from '../dto/list-candidates-query.dto.js';
 import type {
   CandidateAvailabilitySlotDto,
   CandidateDto,
   CandidateListResponseDto,
-} from './dto/candidate-response.dto.js';
+} from '../dto/candidate-response.dto.js';
 import {
   filterOverlappingTutorSlots,
   haversineKm,
   normalizeTime,
   roundDistance,
   type TimeSlotRange,
-} from './matching.util.js';
+} from '../matching.util.js';
 
 function toNullableNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) {

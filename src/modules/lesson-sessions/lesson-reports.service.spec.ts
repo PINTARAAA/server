@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
-import { LessonReportsService } from './lesson-reports.service.js';
+import { LessonReportsService } from './services/lesson-reports.service.js';
 
 const parentUser: AuthUser = {
   id: 'parent-1',

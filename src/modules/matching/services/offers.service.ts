@@ -8,12 +8,12 @@ import {
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, or, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { isPgErrorCode } from '../../common/database/pg-error.js';
-import { buildSearchCondition } from '../../common/query/list-query.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
-import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
-import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import { isPgErrorCode } from '../../../common/database/pg-error.js';
+import { buildSearchCondition } from '../../../common/query/list-query.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
+import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
   grades,
@@ -29,14 +29,14 @@ import {
   tutorOffers,
   users,
   type OfferStatus,
-} from '../../infrastructure/database/schema/index.js';
-import type { CreateOfferDto } from './dto/create-offer.dto.js';
-import type { ListOffersQueryDto } from './dto/list-offers-query.dto.js';
+} from '../../../infrastructure/database/schema/index.js';
+import type { CreateOfferDto } from '../dto/create-offer.dto.js';
+import type { ListOffersQueryDto } from '../dto/list-offers-query.dto.js';
 import type {
   OfferSummaryDto,
   TutorOfferDetailDto,
-} from './dto/offer-response.dto.js';
-import { normalizeTime, slotsOverlap } from './matching.util.js';
+} from '../dto/offer-response.dto.js';
+import { normalizeTime, slotsOverlap } from '../matching.util.js';
 
 const parentUsers = alias(users, 'parent_users');
 

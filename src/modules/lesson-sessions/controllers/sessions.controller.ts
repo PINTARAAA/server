@@ -13,17 +13,17 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { LessonSessionsService } from './lesson-sessions.service.js';
-import { ListSessionsQueryDto } from './dto/list-sessions-query.dto.js';
-import { UpdateSessionAttendanceDto } from './dto/update-session-attendance.dto.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { LessonSessionsService } from '../services/lesson-sessions.service.js';
+import { ListSessionsQueryDto } from '../dto/list-sessions-query.dto.js';
+import { UpdateSessionAttendanceDto } from '../dto/update-session-attendance.dto.js';
 import {
   LessonSessionDto,
   LessonSessionListResponseDto,
-} from './dto/session-response.dto.js';
+} from '../dto/session-response.dto.js';
 
 @ApiTags('sessions')
 @ApiBearerAuth('access-token')

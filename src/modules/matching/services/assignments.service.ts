@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
-import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
-import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
+import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
+import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
   educationLevels,
   grades,
@@ -14,12 +14,12 @@ import {
   students,
   subjects,
   users,
-} from '../../infrastructure/database/schema/index.js';
-import type { ListAssignmentsQueryDto } from './dto/list-assignments-query.dto.js';
+} from '../../../infrastructure/database/schema/index.js';
+import type { ListAssignmentsQueryDto } from '../dto/list-assignments-query.dto.js';
 import type {
   AssignmentSubjectDto,
   AssignmentSummaryDto,
-} from './dto/assignment-response.dto.js';
+} from '../dto/assignment-response.dto.js';
 
 function toIso(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();

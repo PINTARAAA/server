@@ -1,20 +1,20 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { LessonReportsService } from './lesson-reports.service.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { LessonReportsService } from '../services/lesson-reports.service.js';
 import {
   MyBillingReportQueryDto,
   StudentBillingReportQueryDto,
   TutorHonorReportQueryDto,
-} from './dto/report-query.dto.js';
+} from '../dto/report-query.dto.js';
 import {
   MyBillingReportResponseDto,
   StudentBillingReportResponseDto,
   TutorHonorReportResponseDto,
-} from './dto/report-response.dto.js';
+} from '../dto/report-response.dto.js';
 
 @ApiTags('reports')
 @ApiBearerAuth('access-token')

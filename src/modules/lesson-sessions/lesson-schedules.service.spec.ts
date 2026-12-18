@@ -1,7 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
-import { LessonSchedulesService } from './lesson-schedules.service.js';
+import { LessonSchedulesService } from './services/lesson-schedules.service.js';
 
 const parentUser: AuthUser = {
   id: 'parent-1',

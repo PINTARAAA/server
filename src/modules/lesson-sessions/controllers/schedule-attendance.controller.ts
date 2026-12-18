@@ -18,15 +18,15 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
-import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
-import { Roles } from '../../common/decorators/roles.decorator.js';
-import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
-import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
-import { LessonSessionsService } from './lesson-sessions.service.js';
-import type { UploadedPhotoFile } from './lesson-sessions.service.js';
-import { LessonSessionDto } from './dto/session-response.dto.js';
-import { SubmitAttendanceDto } from './dto/submit-attendance.dto.js';
-import { MAX_SESSION_PHOTO_BYTES } from './session-photo.util.js';
+import { CurrentUser } from '../../../common/decorators/current-user.decorator.js';
+import { Roles } from '../../../common/decorators/roles.decorator.js';
+import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
+import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { LessonSessionsService } from '../services/lesson-sessions.service.js';
+import type { UploadedPhotoFile } from '../services/lesson-sessions.service.js';
+import { LessonSessionDto } from '../dto/session-response.dto.js';
+import { SubmitAttendanceDto } from '../dto/submit-attendance.dto.js';
+import { MAX_SESSION_PHOTO_BYTES } from '../session-photo.util.js';
 
 @ApiTags('sessions')
 @ApiBearerAuth('access-token')
