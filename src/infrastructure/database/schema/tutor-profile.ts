@@ -10,6 +10,7 @@ import {
   time,
   timestamp,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { educationLevels, subjects } from './master-data.js';
 import { users } from './users.js';
@@ -21,6 +22,7 @@ export const tutorProfiles = pgTable(
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
     bio: text('bio'),
+    lastEducation: varchar('last_education', { length: 160 }),
     address: text('address'),
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
     longitude: numeric('longitude', { precision: 9, scale: 6 }),

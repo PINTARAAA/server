@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Readable } from 'node:stream';
 import * as argon2 from 'argon2';
 import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
@@ -18,12 +19,16 @@ import {
   users,
   type UserStatus,
 } from '../../infrastructure/database/schema/index.js';
+import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { ListUsersQueryDto } from './dto/list-users-query.dto.js';
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    @Inject(STORAGE) private readonly storage?: StorageService,
+  ) {}
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
     const email = dto.email?.trim().toLowerCase() || undefined;
@@ -117,6 +122,34 @@ export class UsersService {
       throw new NotFoundException('Akun tidak ditemukan');
     }
     return toPublicUser(user);
+  }
+
+  async getAvatar(id: string): Promise<{ stream: Readable; mimeType: string }> {
+    const [row] = await this.db
+      .select({
+        avatarKey: users.avatarKey,
+        avatarMimeType: users.avatarMimeType,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+
+    if (!row) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+    if (!row.avatarKey || !row.avatarMimeType) {
+      throw new NotFoundException('Foto profil tidak ditemukan');
+    }
+    if (!this.storage) {
+      throw new NotFoundException('Foto profil tidak ditemukan');
+    }
+
+    try {
+      const stream = await this.storage.get(row.avatarKey);
+      return { stream, mimeType: row.avatarMimeType };
+    } catch {
+      throw new NotFoundException('Foto profil tidak ditemukan');
+    }
   }
 
   async updateStatus(id: string, status: UserStatus): Promise<PublicUser> {

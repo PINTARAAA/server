@@ -41,6 +41,7 @@ type ProfileContextRow = {
   phone: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
   bio: string | null;
+  lastEducation: string | null;
   address: string | null;
   latitude: string | null;
   longitude: string | null;
@@ -157,6 +158,7 @@ export class TutorsService {
         phone: users.phone,
         status: users.status,
         bio: tutorProfiles.bio,
+        lastEducation: tutorProfiles.lastEducation,
         latitude: tutorProfiles.latitude,
         subjectCount: sql<number>`(select count(*)::int from tutor_subjects ts where ts.tutor_id = ${users.id})`,
         availabilityCount: sql<number>`(select count(*)::int from tutor_availabilities ta where ta.tutor_id = ${users.id})`,
@@ -187,6 +189,7 @@ export class TutorsService {
         phone: row.phone,
         status: row.status,
         bio: row.bio,
+        lastEducation: row.lastEducation,
         subjectCount: Number(row.subjectCount ?? 0),
         availabilityCount: Number(row.availabilityCount ?? 0),
         hasLocation: row.latitude !== null,
@@ -235,6 +238,7 @@ export class TutorsService {
         phone: users.phone,
         status: users.status,
         bio: tutorProfiles.bio,
+        lastEducation: tutorProfiles.lastEducation,
         address: tutorProfiles.address,
         latitude: tutorProfiles.latitude,
         longitude: tutorProfiles.longitude,
@@ -348,6 +352,7 @@ export class TutorsService {
       phone: row.phone,
       status: row.status,
       bio: row.bio,
+      lastEducation: row.lastEducation,
       address: row.address,
       latitude: toNullableNumber(row.latitude),
       longitude: toNullableNumber(row.longitude),
@@ -417,6 +422,13 @@ export class TutorsService {
 
     if (dto.bio !== undefined) {
       updates.bio = normalizeNullableText(dto.bio);
+    }
+    if (dto.lastEducation !== undefined) {
+      const lastEducation = normalizeNullableText(dto.lastEducation);
+      if (!lastEducation) {
+        throw new BadRequestException('Pendidikan terakhir wajib diisi');
+      }
+      updates.lastEducation = lastEducation;
     }
     if (dto.address !== undefined) {
       updates.address = normalizeNullableText(dto.address);

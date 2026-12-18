@@ -54,6 +54,9 @@ export class TutorProfileDetailDto {
   @ApiProperty({ example: 'Tutor matematika untuk SMA', nullable: true })
   bio!: string | null;
 
+  @ApiProperty({ example: 'S1 Pendidikan Matematika Universitas Surabaya', nullable: true })
+  lastEducation!: string | null;
+
   @ApiProperty({ example: 'Jl. Merdeka No. 1', nullable: true })
   address!: string | null;
 
@@ -94,6 +97,9 @@ export class TutorSummaryDto {
 
   @ApiProperty({ example: 'Tutor matematika untuk SMA', nullable: true })
   bio!: string | null;
+
+  @ApiProperty({ example: 'S1 Pendidikan Matematika Universitas Surabaya', nullable: true })
+  lastEducation!: string | null;
 
   @ApiProperty({ example: 2 })
   subjectCount!: number;

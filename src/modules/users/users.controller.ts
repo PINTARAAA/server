@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ErrorResponseDto } from '../../common/dto/error-response.dto.js';
 import { MessageResponseDto } from '../../common/dto/message-response.dto.js';
 import { PublicUserDto } from '../../common/dto/public-user.dto.js';
@@ -16,11 +17,11 @@ import { UsersService } from './users.service.js';
 @ApiBearerAuth('access-token')
 @ApiResponse({ status: 401, type: ErrorResponseDto, description: 'Access token is invalid or session has ended' })
 @ApiResponse({ status: 403, type: ErrorResponseDto, description: 'Admin role required' })
-@Roles('ADMIN')
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Create user' })
   @ApiResponse({ status: 201, type: PublicUserDto, description: 'Account created' })
   @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Email or phone number is required' })
@@ -30,6 +31,7 @@ export class UsersController {
     return this.usersService.create(dto);
   }
 
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'List users' })
   @ApiResponse({ status: 200, type: UsersListResponseDto, description: 'Accounts list with total, page, and limit' })
   @Get()
@@ -37,6 +39,24 @@ export class UsersController {
     return this.usersService.findAll(query);
   }
 
+  @ApiOperation({ summary: 'Get user profile photo' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, description: 'Photo stream' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Account or profile photo not found' })
+  @Get(':id/avatar')
+  async getAvatar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { stream, mimeType } = await this.usersService.getAvatar(id);
+    res.set({
+      'Content-Type': mimeType,
+      'Cache-Control': 'private, max-age=300',
+    });
+    return new StreamableFile(stream);
+  }
+
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Get user' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: PublicUserDto, description: 'Account details' })
@@ -46,6 +66,7 @@ export class UsersController {
     return this.usersService.findOne(id);
   }
 
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Update status' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: PublicUserDto, description: 'Account status updated' })
@@ -58,6 +79,7 @@ export class UsersController {
     return this.usersService.updateStatus(id, dto.status);
   }
 
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Reset password' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiResponse({ status: 200, type: MessageResponseDto, description: 'Account password reset and all sessions revoked' })

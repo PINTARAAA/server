@@ -7,6 +7,7 @@ export interface PublicUser {
   phone: string | null;
   role: UserRole;
   status: UserStatus;
+  avatarUrl: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -19,6 +20,9 @@ export function toPublicUser(row: typeof users.$inferSelect): PublicUser {
     phone: row.phone,
     role: row.role,
     status: row.status,
+    avatarUrl: row.avatarKey
+      ? `/users/${row.id}/avatar?v=${row.updatedAt.getTime()}`
+      : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 const trimString = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -11,6 +11,14 @@ export class UpdateTutorProfileDto {
   @Transform(trimString)
   @IsString()
   bio?: string | null;
+
+  @ApiPropertyOptional({ example: 'S1 Pendidikan Matematika Universitas Surabaya', nullable: true })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(160)
+  lastEducation?: string | null;
 
   @ApiPropertyOptional({ example: 'Jl. Merdeka No. 1', nullable: true })
   @IsOptional()

@@ -30,6 +30,7 @@ const profileContext = {
   phone: null,
   status: 'ACTIVE',
   bio: null,
+  lastEducation: null,
   address: null,
   latitude: '-7.123456',
   longitude: '110.123456',
@@ -205,6 +206,7 @@ describe('TutorsService profile', () => {
     const updatedContext = {
       ...profileContext,
       bio: 'Hello',
+      lastEducation: 'S1 Pendidikan Matematika Universitas Surabaya',
       latitude: null,
       longitude: null,
     };
@@ -219,6 +221,7 @@ describe('TutorsService profile', () => {
 
     const result = await service.updateMe(tutorUser, {
       bio: '  Hello  ',
+      lastEducation: '  S1 Pendidikan Matematika Universitas Surabaya  ',
       latitude: null,
       longitude: null,
     });
@@ -227,6 +230,7 @@ describe('TutorsService profile', () => {
     expect(updateCalls[0]?.values).toEqual(
       expect.objectContaining({
         bio: 'Hello',
+        lastEducation: 'S1 Pendidikan Matematika Universitas Surabaya',
         latitude: null,
         longitude: null,
       }),
@@ -234,6 +238,18 @@ describe('TutorsService profile', () => {
     expect(result.latitude).toBeNull();
     expect(result.longitude).toBeNull();
     expect(result.bio).toBe('Hello');
+    expect(result.lastEducation).toBe('S1 Pendidikan Matematika Universitas Surabaya');
+  });
+
+  it('rejects blank last education', async () => {
+    const { service, update } = buildService({
+      selectResults: [[profileContext]],
+    });
+
+    await expect(
+      service.updateMe(tutorUser, { lastEducation: '   ' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

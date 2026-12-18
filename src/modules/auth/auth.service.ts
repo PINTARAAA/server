@@ -1,11 +1,17 @@
-import { BadRequestException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
-import { and, eq, gt, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import { and, eq, gt, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { CookieOptions, Request } from 'express';
 import { MailService } from '../../infrastructure/mail/mail.service.js';
 import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
+import {
+  detectImageMimeType,
+  extensionForImageMimeType,
+} from '../../common/upload/image-upload.util.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -14,10 +20,13 @@ import {
   users,
   type UserRole,
 } from '../../infrastructure/database/schema/index.js';
+import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
+import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { ResetPasswordDto } from './dto/reset-password.dto.js';
+import type { UpdateMeDto } from './dto/update-me.dto.js';
 import { generateFamilyId, generateOpaqueToken, hashToken } from './token.util.js';
 
 export const REFRESH_TOKEN_COOKIE = 'refresh_token';
@@ -28,6 +37,13 @@ export interface AuthResult {
   user: PublicUser;
 }
 
+export interface UploadedAvatarFile {
+  buffer: Buffer;
+  mimetype: string;
+  size: number;
+  originalname?: string;
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -35,6 +51,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
+    @Inject(STORAGE) private readonly storage: StorageService,
   ) {}
 
   getRefreshCookieOptions(): CookieOptions {
@@ -202,6 +219,148 @@ export class AuthService {
       throw new UnauthorizedException();
     }
     return toPublicUser(user);
+  }
+
+  async updateMe(userId: string, dto: UpdateMeDto): Promise<PublicUser> {
+    const [updated] = await this.db
+      .update(users)
+      .set({ name: dto.name.trim(), updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning();
+
+    if (!updated) {
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    return toPublicUser(updated);
+  }
+
+  async uploadAvatar(userId: string, file?: UploadedAvatarFile): Promise<PublicUser> {
+    if (!file) {
+      throw new BadRequestException('Foto profil wajib diunggah');
+    }
+
+    const mimeType = detectImageMimeType(file.buffer);
+    if (!mimeType) {
+      throw new BadRequestException('Format foto harus JPEG, PNG, atau WebP');
+    }
+
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    const extension = extensionForImageMimeType(mimeType);
+    const avatarKey = `avatars/${userId}/${randomUUID()}.${extension}`;
+    await this.storage.put(avatarKey, file.buffer, mimeType);
+
+    let updated: typeof users.$inferSelect | undefined;
+    try {
+      [updated] = await this.db
+        .update(users)
+        .set({ avatarKey, avatarMimeType: mimeType, updatedAt: new Date() })
+        .where(eq(users.id, userId))
+        .returning();
+    } catch (error) {
+      await this.storage.delete(avatarKey).catch(() => undefined);
+      throw error;
+    }
+
+    if (!updated) {
+      await this.storage.delete(avatarKey).catch(() => undefined);
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    if (user.avatarKey && user.avatarKey !== avatarKey) {
+      await this.storage.delete(user.avatarKey).catch(() => undefined);
+    }
+
+    return toPublicUser(updated);
+  }
+
+  async deleteAvatar(userId: string): Promise<PublicUser> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    if (!user.avatarKey) {
+      return toPublicUser(user);
+    }
+
+    const [updated] = await this.db
+      .update(users)
+      .set({ avatarKey: null, avatarMimeType: null, updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning();
+
+    if (!updated) {
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    await this.storage.delete(user.avatarKey).catch(() => undefined);
+    return toPublicUser(updated);
+  }
+
+  async getAvatar(userId: string): Promise<{ stream: Readable; mimeType: string }> {
+    const [row] = await this.db
+      .select({
+        avatarKey: users.avatarKey,
+        avatarMimeType: users.avatarMimeType,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!row?.avatarKey || !row.avatarMimeType) {
+      throw new NotFoundException('Foto profil tidak ditemukan');
+    }
+
+    try {
+      const stream = await this.storage.get(row.avatarKey);
+      return { stream, mimeType: row.avatarMimeType };
+    } catch {
+      throw new NotFoundException('Foto profil tidak ditemukan');
+    }
+  }
+
+  async changePassword(
+    userId: string,
+    familyId: string,
+    dto: ChangePasswordDto,
+  ): Promise<{ message: string }> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    if (!user) {
+      throw new UnauthorizedException('Akun tidak ditemukan');
+    }
+
+    const currentValid = await argon2.verify(user.passwordHash, dto.currentPassword).catch(() => false);
+    if (!currentValid) {
+      throw new BadRequestException('Password saat ini salah');
+    }
+
+    const passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
+    const now = new Date();
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({ passwordHash, updatedAt: now })
+        .where(eq(users.id, userId));
+
+      await tx
+        .update(sessions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(sessions.userId, userId),
+            ne(sessions.familyId, familyId),
+            isNull(sessions.revokedAt),
+          ),
+        );
+    });
+
+    return { message: 'Password berhasil diperbarui' };
   }
 
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {

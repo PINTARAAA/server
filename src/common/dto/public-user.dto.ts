@@ -20,6 +20,9 @@ export class PublicUserDto {
   @ApiProperty({ enum: ['ACTIVE', 'SUSPENDED'], example: 'ACTIVE' })
   status!: UserStatus;
 
+  @ApiProperty({ example: '/users/3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c/avatar?v=1767225600000', nullable: true, type: String })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
   createdAt!: Date;
 

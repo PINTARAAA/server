@@ -2,7 +2,14 @@ import { BadRequestException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import type { MailService } from '../../infrastructure/mail/mail.service.js';
+import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { AuthService } from './auth.service.js';
+
+const storage = {
+  put: vi.fn(),
+  get: vi.fn(),
+  delete: vi.fn(),
+} as unknown as StorageService;
 
 function createConfig(): ConfigService {
   return {
@@ -21,7 +28,7 @@ describe('AuthService (validation paths)', () => {
     const db = {} as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail);
+    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
 
     await expect(
       service.register({ name: 'Parent', password: 'password123' } as never),
@@ -36,7 +43,7 @@ describe('AuthService (validation paths)', () => {
     const db = { select } as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail);
+    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
 
     const result = await service.forgotPassword({ email: 'unknown@example.com' });
 
@@ -52,7 +59,7 @@ describe('AuthService (validation paths)', () => {
     const db = { select } as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail);
+    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
 
     await expect(
       service.resetPassword({ token: 'invalid-token', newPassword: 'newpassword123' }),
@@ -63,7 +70,7 @@ describe('AuthService (validation paths)', () => {
     const db = {} as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail);
+    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
     await expect(service.logout(undefined)).resolves.toBeUndefined();
   });
 });

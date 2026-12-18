@@ -9,6 +9,8 @@ export const users = pgTable(
     email: varchar('email', { length: 255 }).unique(),
     phone: varchar('phone', { length: 32 }).unique(),
     passwordHash: varchar('password_hash', { length: 255 }).notNull(),
+    avatarKey: varchar('avatar_key', { length: 500 }),
+    avatarMimeType: varchar('avatar_mime_type', { length: 100 }),
     role: userRoleEnum('role').notNull(),
     status: userStatusEnum('status').notNull().default('ACTIVE'),
     tokenVersion: integer('token_version').notNull().default(0),
