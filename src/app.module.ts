@@ -11,6 +11,7 @@ import { DatabaseModule } from './infrastructure/database/index.js';
 import { MailModule } from './infrastructure/mail/mail.module.js';
 import { WhatsAppModule } from './infrastructure/whatsapp/whatsapp.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { BillingModule } from './modules/billing/billing.module.js';
 import { LessonRequestsModule } from './modules/lesson-requests/lesson-requests.module.js';
 import { LessonSessionsModule } from './modules/lesson-sessions/lesson-sessions.module.js';
@@ -44,6 +45,7 @@ import { UsersModule } from './modules/users/users.module.js';
     LessonRequestsModule,
     BillingModule,
     PaymentsModule,
+    DashboardModule,
     ScheduledJobsModule,
   ],
   controllers: [AppController],
