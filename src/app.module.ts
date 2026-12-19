@@ -19,6 +19,7 @@ import { MasterDataModule } from './modules/master-data/master-data.module.js';
 import { MatchingModule } from './modules/matching/matching.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
+import { PublicModule } from './modules/public/public.module.js';
 import { RegistrationsModule } from './modules/registrations/registrations.module.js';
 import { StudentsModule } from './modules/students/students.module.js';
 import { ScheduledJobsModule } from './modules/scheduled-jobs/scheduled-jobs.module.js';
@@ -35,6 +36,7 @@ import { UsersModule } from './modules/users/users.module.js';
     WhatsAppModule,
     NotificationsModule,
     AuthModule,
+    PublicModule,
     UsersModule,
     MasterDataModule,
     RegistrationsModule,
