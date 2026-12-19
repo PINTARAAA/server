@@ -29,6 +29,29 @@ export class PublicController {
   }
 
   @Public()
+  @Get('education-levels/:levelId/thumbnail')
+  @ApiOperation({ summary: 'Get public thumbnail of an education level' })
+  @ApiParam({ name: 'levelId', format: 'uuid' })
+  @ApiResponse({ status: 200, description: 'Education level thumbnail stream' })
+  @ApiResponse({
+    status: 404,
+    type: ErrorResponseDto,
+    description: 'Education level or thumbnail not found',
+  })
+  async getEducationLevelThumbnail(
+    @Param('levelId', ParseUUIDPipe) levelId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const { stream, mimeType } =
+      await this.publicService.getEducationLevelThumbnail(levelId);
+    res.set({
+      'Content-Type': mimeType,
+      'Cache-Control': 'public, max-age=86400, immutable',
+    });
+    return new StreamableFile(stream);
+  }
+
+  @Public()
   @Get('tutors/:userId/avatar')
   @ApiOperation({ summary: 'Get public avatar of an active tutor' })
   @ApiParam({ name: 'userId', format: 'uuid' })

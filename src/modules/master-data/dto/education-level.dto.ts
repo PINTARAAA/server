@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 
 const normalizeCode = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toUpperCase() : value;
@@ -22,6 +22,13 @@ export class CreateEducationLevelDto {
   @Length(1, 64)
   name!: string;
 
+  @ApiPropertyOptional({ example: 'Memperkuat kemampuan membaca, menulis, dan berhitung.' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
   @ApiPropertyOptional({ example: 2 })
   @IsOptional()
   @IsInt()
@@ -40,6 +47,13 @@ export class UpdateEducationLevelDto {
   @IsString()
   @Length(1, 64)
   name?: string;
+
+  @ApiPropertyOptional({ example: 'Memperkuat kemampuan membaca, menulis, dan berhitung.' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
 
   @ApiPropertyOptional({ example: 2 })
   @IsOptional()

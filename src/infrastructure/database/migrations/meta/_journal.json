@@ -169,6 +169,13 @@
       "when": 1797612638907,
       "tag": "0023_heavy_jimmy_woo",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797641152068,
+      "tag": "0024_education_level_thumbnail_description",
+      "breakpoints": true
     }
   ]
 }

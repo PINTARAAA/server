@@ -5,8 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, max, sql, type SQL } from 'drizzle-orm';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
+import {
+  detectImageMimeType,
+  extensionForImageMimeType,
+} from '../../../common/upload/image-upload.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -21,19 +26,55 @@ import type {
   UpdateGradeDto,
 } from '../dto/grade.dto.js';
 import type { ReorderDto } from '../dto/reorder.dto.js';
+import {
+  STORAGE,
+  type StorageService,
+} from '../../../infrastructure/storage/storage.interface.js';
 
 type EducationLevel = typeof educationLevels.$inferSelect;
+type EducationLevelPublic = Omit<EducationLevel, 'thumbnailKey' | 'thumbnailMimeType'> & {
+  thumbnailUrl: string | null;
+};
 type Grade = typeof grades.$inferSelect;
 type TariffRow = typeof educationLevelTariffs.$inferSelect;
 type ActiveTariff = TariffRow & { institutionFee: number };
-type EducationLevelWithGrades = EducationLevel & {
+type EducationLevelWithGrades = EducationLevelPublic & {
   grades?: Grade[];
   activeTariff?: ActiveTariff | null;
 };
 
+export type UploadedThumbnailFile = {
+  buffer: Buffer;
+  mimetype: string;
+  size: number;
+};
+
+function normalizeDescription(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 @Injectable()
 export class EducationLevelsService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    @Inject(STORAGE) private readonly storage?: StorageService,
+  ) {}
+
+  private toPublic(row: EducationLevel): EducationLevelPublic {
+    const publicRow: Partial<EducationLevel> = { ...row };
+    delete publicRow.thumbnailKey;
+    delete publicRow.thumbnailMimeType;
+    return {
+      ...(publicRow as Omit<EducationLevel, 'thumbnailKey' | 'thumbnailMimeType'>),
+      thumbnailUrl: row.thumbnailKey
+        ? `/public/education-levels/${row.id}/thumbnail?v=${row.updatedAt.getTime()}`
+        : null,
+    };
+  }
 
   async findAll(query: ListEducationLevelsQueryDto): Promise<EducationLevelWithGrades[]> {
     const conditions: SQL[] = [];
@@ -48,7 +89,7 @@ export class EducationLevelsService {
       .orderBy(asc(educationLevels.sortOrder), asc(educationLevels.name));
 
     if (rows.length === 0) {
-      return rows;
+      return [];
     }
 
     const levelIds = rows.map((row) => row.id);
@@ -103,7 +144,7 @@ export class EducationLevelsService {
     }
 
     return rows.map((row) => {
-      const result: EducationLevelWithGrades = { ...row };
+      const result: EducationLevelWithGrades = this.toPublic(row);
       if (gradesByLevel) {
         result.grades = gradesByLevel.get(row.id) ?? [];
       }
@@ -114,9 +155,9 @@ export class EducationLevelsService {
     });
   }
 
-  async create(dto: CreateEducationLevelDto): Promise<EducationLevel> {
+  async create(dto: CreateEducationLevelDto): Promise<EducationLevelPublic> {
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         let sortOrder = dto.sortOrder;
         if (sortOrder === undefined) {
           const [maxRow] = await tx
@@ -130,6 +171,7 @@ export class EducationLevelsService {
           .values({
             code: dto.code,
             name: dto.name,
+            description: normalizeDescription(dto.description),
             sortOrder,
             isActive: dto.isActive ?? true,
           })
@@ -140,6 +182,7 @@ export class EducationLevelsService {
         }
         return created;
       });
+      return this.toPublic(created);
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
         throw new ConflictException('Kode jenjang sudah ada');
@@ -148,11 +191,12 @@ export class EducationLevelsService {
     }
   }
 
-  async update(id: string, dto: UpdateEducationLevelDto): Promise<EducationLevel> {
+  async update(id: string, dto: UpdateEducationLevelDto): Promise<EducationLevelPublic> {
     const updates: Partial<typeof educationLevels.$inferInsert> = {
       updatedAt: new Date(),
     };
     if (dto.name !== undefined) updates.name = dto.name;
+    if (dto.description !== undefined) updates.description = normalizeDescription(dto.description);
     if (dto.sortOrder !== undefined) updates.sortOrder = dto.sortOrder;
     if (dto.isActive !== undefined) updates.isActive = dto.isActive;
 
@@ -166,7 +210,7 @@ export class EducationLevelsService {
       if (!updated) {
         throw new NotFoundException('Jenjang tidak ditemukan');
       }
-      return updated;
+      return this.toPublic(updated);
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
         throw new ConflictException('Kode jenjang sudah ada');
@@ -175,7 +219,7 @@ export class EducationLevelsService {
     }
   }
 
-  async reorderLevels(dto: ReorderDto): Promise<EducationLevel[]> {
+  async reorderLevels(dto: ReorderDto): Promise<EducationLevelPublic[]> {
     this.ensureValidReorderIds(dto.ids, 'jenjang');
 
     return this.db.transaction(async (tx) => {
@@ -196,11 +240,97 @@ export class EducationLevelsService {
           .where(eq(educationLevels.id, id));
       }
 
-      return tx
+      const rows = await tx
         .select()
         .from(educationLevels)
         .orderBy(asc(educationLevels.sortOrder), asc(educationLevels.name));
+
+      return rows.map((row) => this.toPublic(row));
     });
+  }
+
+  async uploadThumbnail(
+    id: string,
+    file?: UploadedThumbnailFile,
+  ): Promise<EducationLevelPublic> {
+    if (!file) {
+      throw new BadRequestException('Thumbnail wajib diunggah');
+    }
+
+    const mimeType = detectImageMimeType(file.buffer);
+    if (!mimeType) {
+      throw new BadRequestException('Format thumbnail harus JPEG, PNG, atau WebP');
+    }
+
+    if (!this.storage) {
+      throw new BadRequestException('Penyimpanan thumbnail tidak tersedia');
+    }
+
+    const [level] = await this.db
+      .select()
+      .from(educationLevels)
+      .where(eq(educationLevels.id, id))
+      .limit(1);
+    if (!level) {
+      throw new NotFoundException('Jenjang tidak ditemukan');
+    }
+
+    const extension = extensionForImageMimeType(mimeType);
+    const thumbnailKey = `education-level-thumbnails/${id}/${randomUUID()}.${extension}`;
+    await this.storage.put(thumbnailKey, file.buffer, mimeType);
+
+    let updated: EducationLevel | undefined;
+    try {
+      [updated] = await this.db
+        .update(educationLevels)
+        .set({ thumbnailKey, thumbnailMimeType: mimeType, updatedAt: new Date() })
+        .where(eq(educationLevels.id, id))
+        .returning();
+    } catch (error) {
+      await this.storage.delete(thumbnailKey).catch(() => undefined);
+      throw error;
+    }
+
+    if (!updated) {
+      await this.storage.delete(thumbnailKey).catch(() => undefined);
+      throw new NotFoundException('Jenjang tidak ditemukan');
+    }
+
+    if (level.thumbnailKey && level.thumbnailKey !== thumbnailKey) {
+      await this.storage.delete(level.thumbnailKey).catch(() => undefined);
+    }
+
+    return this.toPublic(updated);
+  }
+
+  async deleteThumbnail(id: string): Promise<EducationLevelPublic> {
+    const [level] = await this.db
+      .select()
+      .from(educationLevels)
+      .where(eq(educationLevels.id, id))
+      .limit(1);
+    if (!level) {
+      throw new NotFoundException('Jenjang tidak ditemukan');
+    }
+
+    if (!level.thumbnailKey) {
+      return this.toPublic(level);
+    }
+
+    const [updated] = await this.db
+      .update(educationLevels)
+      .set({ thumbnailKey: null, thumbnailMimeType: null, updatedAt: new Date() })
+      .where(eq(educationLevels.id, id))
+      .returning();
+    if (!updated) {
+      throw new NotFoundException('Jenjang tidak ditemukan');
+    }
+
+    if (this.storage) {
+      await this.storage.delete(level.thumbnailKey).catch(() => undefined);
+    }
+
+    return this.toPublic(updated);
   }
 
   async findGrades(levelId: string): Promise<Grade[]> {

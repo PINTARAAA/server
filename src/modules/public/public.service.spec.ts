@@ -138,12 +138,16 @@ describe('PublicService', () => {
       {
         levelCode: 'TK',
         levelName: 'Taman Kanak-kanak',
+        description: null,
+        thumbnailUrl: null,
         pricePerSession: 35000,
         sessionDurationMinutes: 90,
       },
       {
         levelCode: 'SMP',
         levelName: 'Sekolah Menengah Pertama',
+        description: null,
+        thumbnailUrl: null,
         pricePerSession: 40000,
         sessionDurationMinutes: 90,
       },
@@ -211,6 +215,42 @@ describe('PublicService', () => {
 
     expect(get).toHaveBeenCalledWith('avatars/tutor-1/photo.png');
     expect(result).toEqual({ stream, mimeType: 'image/png' });
+  });
+
+  it('returns an education level thumbnail stream', async () => {
+    const stream = Readable.from(Buffer.from('thumbnail'));
+    const get = vi.fn(async () => stream);
+    const { service } = buildService({
+      selectResults: [
+        [
+          {
+            thumbnailKey: 'education-level-thumbnails/level-1/photo.png',
+            thumbnailMimeType: 'image/png',
+          },
+        ],
+      ],
+      storage: { get },
+    });
+
+    const result = await service.getEducationLevelThumbnail('level-1');
+
+    expect(get).toHaveBeenCalledWith(
+      'education-level-thumbnails/level-1/photo.png',
+    );
+    expect(result).toEqual({ stream, mimeType: 'image/png' });
+  });
+
+  it('returns 404 when the education level has no thumbnail', async () => {
+    const get = vi.fn();
+    const { service } = buildService({
+      selectResults: [[{ thumbnailKey: null, thumbnailMimeType: null }]],
+      storage: { get },
+    });
+
+    await expect(
+      service.getEducationLevelThumbnail('level-1'),
+    ).rejects.toThrow(NotFoundException);
+    expect(get).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the tutor is not active or has no avatar', async () => {

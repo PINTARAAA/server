@@ -75,6 +75,30 @@ export class PublicService {
     };
   }
 
+  async getEducationLevelThumbnail(
+    levelId: string,
+  ): Promise<{ stream: Readable; mimeType: string }> {
+    const [row] = await this.db
+      .select({
+        thumbnailKey: educationLevels.thumbnailKey,
+        thumbnailMimeType: educationLevels.thumbnailMimeType,
+      })
+      .from(educationLevels)
+      .where(eq(educationLevels.id, levelId))
+      .limit(1);
+
+    if (!row?.thumbnailKey || !row.thumbnailMimeType) {
+      throw new NotFoundException('Thumbnail jenjang tidak ditemukan');
+    }
+
+    try {
+      const stream = await this.storage.get(row.thumbnailKey);
+      return { stream, mimeType: row.thumbnailMimeType };
+    } catch {
+      throw new NotFoundException('Thumbnail jenjang tidak ditemukan');
+    }
+  }
+
   async getTutorAvatar(
     userId: string,
   ): Promise<{ stream: Readable; mimeType: string }> {
@@ -149,6 +173,9 @@ export class PublicService {
         id: educationLevels.id,
         code: educationLevels.code,
         name: educationLevels.name,
+        description: educationLevels.description,
+        thumbnailKey: educationLevels.thumbnailKey,
+        updatedAt: educationLevels.updatedAt,
       })
       .from(educationLevels)
       .where(eq(educationLevels.isActive, true))
@@ -192,6 +219,10 @@ export class PublicService {
         {
           levelCode: level.code,
           levelName: level.name,
+          description: normalizeNullableText(level.description),
+          thumbnailUrl: level.thumbnailKey
+            ? `/public/education-levels/${level.id}/thumbnail?v=${level.updatedAt.getTime()}`
+            : null,
           pricePerSession: Number(tariff.pricePerSession),
           sessionDurationMinutes: Number(tariff.sessionDurationMinutes),
         },

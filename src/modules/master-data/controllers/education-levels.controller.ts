@@ -1,5 +1,28 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { memoryStorage } from 'multer';
+import { MAX_IMAGE_UPLOAD_BYTES } from '../../../common/upload/image-upload.util.js';
 import { Roles } from '../../../common/decorators/roles.decorator.js';
 import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
 import {
@@ -9,7 +32,10 @@ import {
 import { EducationLevelDto } from '../dto/education-level-response.dto.js';
 import { ListEducationLevelsQueryDto } from '../dto/grade.dto.js';
 import { ReorderDto } from '../dto/reorder.dto.js';
-import { EducationLevelsService } from '../services/education-levels.service.js';
+import {
+  EducationLevelsService,
+  type UploadedThumbnailFile,
+} from '../services/education-levels.service.js';
 
 @ApiTags('master-data')
 @ApiBearerAuth('access-token')
@@ -42,6 +68,46 @@ export class EducationLevelsController {
   @Patch('reorder')
   reorder(@Body() dto: ReorderDto) {
     return this.educationLevelsService.reorderLevels(dto);
+  }
+
+  @ApiOperation({ summary: 'Upload education level thumbnail' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['thumbnail'],
+      properties: {
+        thumbnail: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 201, type: EducationLevelDto })
+  @ApiResponse({ status: 400, type: ErrorResponseDto, description: 'Invalid thumbnail' })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Education level not found' })
+  @Roles('ADMIN')
+  @Post(':id/thumbnail')
+  @UseInterceptors(
+    FileInterceptor('thumbnail', {
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES, files: 1 },
+    }),
+  )
+  uploadThumbnail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file?: UploadedThumbnailFile,
+  ) {
+    return this.educationLevelsService.uploadThumbnail(id, file);
+  }
+
+  @ApiOperation({ summary: 'Delete education level thumbnail' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiResponse({ status: 200, type: EducationLevelDto })
+  @ApiResponse({ status: 404, type: ErrorResponseDto, description: 'Education level not found' })
+  @Roles('ADMIN')
+  @Delete(':id/thumbnail')
+  deleteThumbnail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.educationLevelsService.deleteThumbnail(id);
   }
 
   @ApiOperation({ summary: 'Update education level' })

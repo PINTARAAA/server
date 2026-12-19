@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../../infrastructure/storage/storage.module.js';
 import { EducationLevelTariffsController } from './controllers/education-level-tariffs.controller.js';
 import { EducationLevelsController } from './controllers/education-levels.controller.js';
 import { GradesController } from './controllers/grades.controller.js';
@@ -9,6 +10,7 @@ import { MasterDataReferencesService } from './services/master-data-references.s
 import { SubjectsService } from './services/subjects.service.js';
 
 @Module({
+  imports: [StorageModule],
   controllers: [
     EducationLevelsController,
     GradesController,

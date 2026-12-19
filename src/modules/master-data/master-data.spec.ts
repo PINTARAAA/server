@@ -69,10 +69,129 @@ describe('EducationLevelsService', () => {
     };
     const service = new EducationLevelsService(db as unknown as DrizzleDB);
 
-    await expect(service.create({ code: 'SD', name: 'Sekolah Dasar' })).resolves.toBe(created);
+    await expect(service.create({ code: 'SD', name: 'Sekolah Dasar' })).resolves.toEqual({
+      ...created,
+      thumbnailUrl: null,
+    });
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({ sortOrder: 5 }),
     );
+  });
+
+  it('stores a normalized description when creating a level', async () => {
+    const created = {
+      id: 'level-id',
+      code: 'SD',
+      name: 'Sekolah Dasar',
+      description: 'Deskripsi SD',
+      thumbnailKey: null,
+      thumbnailMimeType: null,
+      sortOrder: 1,
+      isActive: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const returning = vi.fn().mockResolvedValue([created]);
+    const values = vi.fn().mockReturnValue({ returning });
+    const insert = vi.fn().mockReturnValue({ values });
+    const from = vi.fn().mockResolvedValue([{ maxSortOrder: 0 }]);
+    const select = vi.fn().mockReturnValue({ from });
+    const tx = { select, insert };
+    const db = {
+      transaction: vi.fn(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx)),
+    };
+    const service = new EducationLevelsService(db as unknown as DrizzleDB);
+
+    const result = await service.create({
+      code: 'SD',
+      name: 'Sekolah Dasar',
+      description: '  Deskripsi SD  ',
+    });
+
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Deskripsi SD' }),
+    );
+    expect(result).toEqual({
+      id: created.id,
+      code: created.code,
+      name: created.name,
+      description: created.description,
+      sortOrder: created.sortOrder,
+      isActive: created.isActive,
+      createdAt: created.createdAt,
+      updatedAt: created.updatedAt,
+      thumbnailUrl: null,
+    });
+    expect(result).not.toHaveProperty('thumbnailKey');
+  });
+
+  it('uploads a thumbnail and replaces the previous file', async () => {
+    const now = new Date();
+    const level = {
+      id: 'level-id',
+      code: 'SD',
+      name: 'Sekolah Dasar',
+      description: null,
+      thumbnailKey: 'education-level-thumbnails/level-id/old.png',
+      thumbnailMimeType: 'image/png',
+      sortOrder: 1,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const updated = {
+      ...level,
+      thumbnailKey: 'education-level-thumbnails/level-id/new.png',
+      thumbnailMimeType: 'image/png',
+      updatedAt: now,
+    };
+    const limit = vi.fn().mockResolvedValue([level]);
+    const whereSelect = vi.fn().mockReturnValue({ limit });
+    const from = vi.fn().mockReturnValue({ where: whereSelect });
+    const select = vi.fn().mockReturnValue({ from });
+    const returning = vi.fn().mockResolvedValue([updated]);
+    const whereUpdate = vi.fn().mockReturnValue({ returning });
+    const set = vi.fn().mockReturnValue({ where: whereUpdate });
+    const update = vi.fn().mockReturnValue({ set });
+    const storage = {
+      put: vi.fn().mockResolvedValue(undefined),
+      get: vi.fn(),
+      delete: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new EducationLevelsService(
+      { select, update } as unknown as DrizzleDB,
+      storage,
+    );
+
+    const result = await service.uploadThumbnail('level-id', {
+      buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      mimetype: 'image/png',
+      size: 8,
+    });
+
+    expect(storage.put).toHaveBeenCalledWith(
+      expect.stringMatching(/^education-level-thumbnails\/level-id\/.*\.png$/),
+      expect.any(Buffer),
+      'image/png',
+    );
+    expect(storage.delete).toHaveBeenCalledWith(
+      'education-level-thumbnails/level-id/old.png',
+    );
+    expect(result.thumbnailUrl).toBe(
+      `/public/education-levels/level-id/thumbnail?v=${now.getTime()}`,
+    );
+  });
+
+  it('rejects unsupported thumbnail formats', async () => {
+    const service = new EducationLevelsService({} as DrizzleDB);
+
+    await expect(
+      service.uploadThumbnail('level-id', {
+        buffer: Buffer.from('not an image'),
+        mimetype: 'image/png',
+        size: 12,
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('includes the active tariff for each level when requested', async () => {

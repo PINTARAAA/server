@@ -35,6 +35,20 @@ export class EducationLevelDto {
   @ApiProperty({ example: 'Sekolah Dasar' })
   name!: string;
 
+  @ApiProperty({
+    example: 'Memperkuat kemampuan membaca, menulis, dan berhitung.',
+    nullable: true,
+    type: String,
+  })
+  description!: string | null;
+
+  @ApiProperty({
+    example: '/public/education-levels/3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c/thumbnail?v=1734567890000',
+    nullable: true,
+    type: String,
+  })
+  thumbnailUrl!: string | null;
+
   @ApiProperty({ example: 2 })
   sortOrder!: number;
 

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { DrizzleDB } from '../database.provider.js';
 import {
   educationLevels,
@@ -11,10 +11,34 @@ import {
 const DEFAULT_TARIFF_EFFECTIVE_FROM = '2026-01-01';
 
 const EDUCATION_LEVEL_SEEDS = [
-  { code: 'TK', name: 'Taman Kanak-kanak', sortOrder: 1 },
-  { code: 'SD', name: 'Sekolah Dasar', sortOrder: 2 },
-  { code: 'SMP', name: 'Sekolah Menengah Pertama', sortOrder: 3 },
-  { code: 'SMA', name: 'Sekolah Menengah Atas', sortOrder: 4 },
+  {
+    code: 'TK',
+    name: 'Taman Kanak-kanak',
+    description:
+      'Menumbuhkan rasa ingin tahu dan kesiapan belajar melalui pendampingan yang hangat dan menyenangkan.',
+    sortOrder: 1,
+  },
+  {
+    code: 'SD',
+    name: 'Sekolah Dasar',
+    description:
+      'Memperkuat kemampuan membaca, menulis, berhitung, dan kebiasaan belajar yang konsisten.',
+    sortOrder: 2,
+  },
+  {
+    code: 'SMP',
+    name: 'Sekolah Menengah Pertama',
+    description:
+      'Membantu anak memahami konsep kunci dan membangun strategi belajar untuk jenjang berikutnya.',
+    sortOrder: 3,
+  },
+  {
+    code: 'SMA',
+    name: 'Sekolah Menengah Atas',
+    description:
+      'Memperdalam materi lintas peminatan dengan pendampingan intensif untuk menghadapi ujian.',
+    sortOrder: 4,
+  },
 ] as const;
 
 const GRADE_SEEDS: Record<string, string[]> = {
@@ -231,11 +255,22 @@ export async function seedMasterData(db: DrizzleDB): Promise<void> {
         .values({
           code: level.code,
           name: level.name,
+          description: level.description,
           sortOrder: level.sortOrder,
         })
         .onConflictDoNothing({ target: educationLevels.code })
         .returning({ id: educationLevels.id });
       inserted.levels += rows.length;
+
+      await tx
+        .update(educationLevels)
+        .set({ description: level.description, updatedAt: new Date() })
+        .where(
+          and(
+            eq(educationLevels.code, level.code),
+            isNull(educationLevels.description),
+          ),
+        );
     }
 
     const levelRows = await tx
