@@ -9,9 +9,14 @@ async function bootstrap() {
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
 
-  const frontendOrigin = process.env.FRONTEND_ORIGIN;
+  const corsOrigin = process.env.CORS_ORIGINS?.trim() || process.env.FRONTEND_ORIGIN?.trim();
   app.enableCors({
-    origin: frontendOrigin ? frontendOrigin.split(',').map((origin) => origin.trim()) : true,
+    origin: corsOrigin
+      ? corsOrigin
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean)
+      : true,
     credentials: true,
   });
 

@@ -121,14 +121,15 @@ Aturan:
 
 | Variabel | Wajib | Default | Keterangan |
 | --- | --- | --- | --- |
+| `NODE_ENV` | Tidak | — | `development` atau `production`; `production` membuat cookie refresh `secure` dan docs API nonaktif secara default |
+| `PORT` | Tidak | `3000` | Port server |
+| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Basis link email/WA/payment (origin pertama dipakai); boleh dipisah koma |
+| `CORS_ORIGINS` | Tidak | `FRONTEND_ORIGIN` | Origin yang diizinkan CORS; boleh dipisah koma. Kosong = fallback ke `FRONTEND_ORIGIN` |
+| `ENABLE_API_DOCS` | Tidak | aktif di luar production | `true`/`false` untuk dokumentasi API |
 | `DATABASE_URL` | Ya | — | Connection string PostgreSQL |
 | `JWT_SECRET` | Ya | — | Secret JWT access token |
 | `JWT_ACCESS_TTL_SECONDS` | Tidak | `900` | Masa berlaku access token (detik, > 0) |
 | `REFRESH_TTL_DAYS` | Tidak | `14` | Masa berlaku refresh token (hari, > 0) |
-| `NODE_ENV` | Tidak | — | `development` atau `production`; `production` membuat cookie refresh `secure` dan docs API nonaktif secara default |
-| `PORT` | Tidak | `3000` | Port server |
-| `FRONTEND_ORIGIN` | Tidak | `http://localhost:5173` | Origin CORS dan basis link email/WA; boleh dipisah koma |
-| `ENABLE_API_DOCS` | Tidak | aktif di luar production | `true`/`false` untuk dokumentasi API |
 | `MAIL_DRIVER` | Tidak | `log` | Enum `log` \| `smtp`; `smtp` untuk pengiriman nyata, `log` hanya mencatat metadata email |
 | `SMTP_HOST` | Ya jika `smtp` | — | Host SMTP; untuk Resend: `smtp.resend.com` |
 | `SMTP_PORT` | Tidak | `587` | Port SMTP (1–65535); untuk Resend umumnya `465` |
