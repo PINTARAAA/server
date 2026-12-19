@@ -35,6 +35,8 @@ export const students = pgTable(
     latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
     longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
     identityNotes: text('identity_notes'),
+    avatarKey: varchar('avatar_key', { length: 500 }),
+    avatarMimeType: varchar('avatar_mime_type', { length: 100 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

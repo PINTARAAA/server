@@ -17,8 +17,14 @@ export class OfferSummaryDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl!: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl!: string | null;
 
   @ApiProperty({
     example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c',
@@ -63,6 +69,9 @@ export class OfferStudentDto {
   @ApiProperty({ example: 'Budi' })
   name!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 'Kelas 7' })
   gradeName!: string;
 
@@ -76,6 +85,9 @@ export class OfferParentDto {
 
   @ApiProperty({ example: 'Siti Aminah' })
   name!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ example: 'siti@example.com', nullable: true })
   email!: string | null;

@@ -85,6 +85,9 @@ export class LessonRequestPartyDto {
   @ApiProperty({ example: 'Budi' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ enum: ['PARENT', 'TUTOR'], example: 'PARENT' })
   role!: 'PARENT' | 'TUTOR';
 }
@@ -95,6 +98,9 @@ export class LessonRequestStudentDto {
 
   @ApiProperty({ example: 'Budi' })
   name!: string;
+
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 }
 
 export class LessonRequestScheduleSlotDto {
@@ -161,8 +167,14 @@ export class LessonRequestSummaryDto {
   @ApiProperty({ type: LessonRequestScheduleSlotDto })
   scheduleSlot!: LessonRequestScheduleSlotDto;
 
-  @ApiProperty({ example: { id: 'uuid', name: 'Tutor' } })
-  tutor!: { id: string; name: string };
+  @ApiProperty({
+    example: {
+      id: 'uuid',
+      name: 'Tutor',
+      avatarUrl: '/users/uuid/avatar?v=1',
+    },
+  })
+  tutor!: { id: string; name: string; avatarUrl: string | null };
 
   @ApiProperty({ type: LessonRequestPartyDto })
   requester!: LessonRequestPartyDto;

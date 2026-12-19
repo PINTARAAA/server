@@ -175,6 +175,7 @@ describe('InvoicesService', () => {
       [{ invoice: invoiceRow(), parentName: 'Ibu Ani' }],
       [invoiceItemRow(), invoiceItemRow({ id: 'item-2', subjectNames: 'Biologi' })],
       [],
+      [{ id: 'student-1', avatarKey: null, updatedAt: now }],
     ]);
 
     const detail = await service.findOne('invoice-1');

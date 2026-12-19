@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -57,8 +58,12 @@ export class LessonReportsService {
         .select({
           studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
           parentId: users.id,
           parentName: users.name,
+          parentAvatarKey: users.avatarKey,
+          parentUpdatedAt: users.updatedAt,
           sessionCount: sql<number>`count(*)::int`,
           totalAmount: sql<number>`coalesce(sum(${lessonSessions.pricePerSession}), 0)::int`,
           totalInstitutionFee: sql<number>`coalesce(sum(${lessonSessions.pricePerSession} - ${lessonSessions.tutorFee}), 0)::int`,
@@ -75,7 +80,16 @@ export class LessonReportsService {
         .innerJoin(students, eq(studentRegistrations.studentId, students.id))
         .innerJoin(users, eq(students.parentId, users.id))
         .where(where)
-        .groupBy(students.id, students.name, users.id, users.name)
+        .groupBy(
+          students.id,
+          students.name,
+          students.avatarKey,
+          students.updatedAt,
+          users.id,
+          users.name,
+          users.avatarKey,
+          users.updatedAt,
+        )
         .orderBy(asc(students.name), asc(students.id))
         .limit(limit)
         .offset((page - 1) * limit),
@@ -104,8 +118,18 @@ export class LessonReportsService {
       data: rows.map((row) => ({
         studentId: row.studentId,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         parentId: row.parentId,
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         sessionCount: Number(row.sessionCount ?? 0),
         totalAmount: Number(row.totalAmount ?? 0),
         totalInstitutionFee: Number(row.totalInstitutionFee ?? 0),
@@ -158,8 +182,12 @@ export class LessonReportsService {
         .select({
           studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
           parentId: users.id,
           parentName: users.name,
+          parentAvatarKey: users.avatarKey,
+          parentUpdatedAt: users.updatedAt,
           sessionCount: sql<number>`count(*)::int`,
           totalAmount: sql<number>`coalesce(sum(${lessonSessions.pricePerSession}), 0)::int`,
         })
@@ -175,7 +203,16 @@ export class LessonReportsService {
         .innerJoin(students, eq(studentRegistrations.studentId, students.id))
         .innerJoin(users, eq(students.parentId, users.id))
         .where(where)
-        .groupBy(students.id, students.name, users.id, users.name)
+        .groupBy(
+          students.id,
+          students.name,
+          students.avatarKey,
+          students.updatedAt,
+          users.id,
+          users.name,
+          users.avatarKey,
+          users.updatedAt,
+        )
         .orderBy(asc(students.name), asc(students.id))
         .limit(limit)
         .offset((page - 1) * limit),
@@ -204,8 +241,18 @@ export class LessonReportsService {
       data: rows.map((row) => ({
         studentId: row.studentId,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         parentId: row.parentId,
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         sessionCount: Number(row.sessionCount ?? 0),
         totalAmount: Number(row.totalAmount ?? 0),
       })),
@@ -246,6 +293,8 @@ export class LessonReportsService {
         .select({
           tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           sessionCount: sql<number>`count(*)::int`,
           totalTutorFee: sql<number>`coalesce(sum(${lessonSessions.tutorFee}), 0)::int`,
         })
@@ -256,7 +305,7 @@ export class LessonReportsService {
         )
         .innerJoin(users, eq(studentAssignments.tutorId, users.id))
         .where(where)
-        .groupBy(users.id, users.name)
+        .groupBy(users.id, users.name, users.avatarKey, users.updatedAt)
         .orderBy(asc(users.name), asc(users.id))
         .limit(limit)
         .offset((page - 1) * limit),
@@ -281,6 +330,11 @@ export class LessonReportsService {
       data: rows.map((row) => ({
         tutorId: row.tutorId,
         tutorName: row.tutorName,
+        tutorAvatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
         sessionCount: Number(row.sessionCount ?? 0),
         totalTutorFee: Number(row.totalTutorFee ?? 0),
       })),

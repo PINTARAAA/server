@@ -20,6 +20,10 @@ import {
   resolveOrderBy,
 } from '../../common/query/list-query.js';
 import {
+  studentAvatarUrl,
+  userAvatarUrl,
+} from '../../common/upload/avatar.util.js';
+import {
   computeWorkflowStatus,
   ensureActiveParent,
   formatTime,
@@ -75,7 +79,7 @@ type ScheduleSlotRow = {
   startTime: string;
   endTime: string;
   subjects: SubjectDto[];
-  tutor: { id: string; name: string } | null;
+  tutor: { id: string; name: string; avatarUrl: string | null } | null;
 };
 
 function toIso(value: Date | string): string {
@@ -286,6 +290,8 @@ export class RegistrationsService {
         sessionsPerWeek: studentRegistrations.sessionsPerWeek,
         studentId: students.id,
         studentName: students.name,
+        studentAvatarKey: students.avatarKey,
+        studentUpdatedAt: students.updatedAt,
         gradeId: grades.id,
         gradeName: grades.name,
         levelId: educationLevels.id,
@@ -293,6 +299,8 @@ export class RegistrationsService {
         levelName: educationLevels.name,
         parentId: users.id,
         parentName: users.name,
+        parentAvatarKey: users.avatarKey,
+        parentUpdatedAt: users.updatedAt,
         submittedAt: studentRegistrations.submittedAt,
         reviewedAt: studentRegistrations.reviewedAt,
         createdAt: studentRegistrations.createdAt,
@@ -328,6 +336,11 @@ export class RegistrationsService {
         sessionsPerWeek: Number(row.sessionsPerWeek),
         studentId: row.studentId,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         gradeId: row.gradeId,
         gradeName: row.gradeName,
         levelId: row.levelId,
@@ -335,6 +348,11 @@ export class RegistrationsService {
         levelName: row.levelName,
         parentId: row.parentId,
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         submittedAt: toIso(row.submittedAt),
         reviewedAt: row.reviewedAt ? toIso(row.reviewedAt) : null,
         createdAt: toIso(row.createdAt),
@@ -666,6 +684,8 @@ export class RegistrationsService {
           slotId: lessonScheduleSlots.registrationSlotId,
           tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
         })
         .from(lessonScheduleSlots)
         .innerJoin(
@@ -691,10 +711,21 @@ export class RegistrationsService {
       throw new NotFoundException('Pendaftaran tidak ditemukan');
     }
 
-    const tutorBySlot = new Map<string, { id: string; name: string }>();
+    const tutorBySlot = new Map<
+      string,
+      { id: string; name: string; avatarUrl: string | null }
+    >();
     for (const row of tutorRows) {
       if (!tutorBySlot.has(row.slotId)) {
-        tutorBySlot.set(row.slotId, { id: row.tutorId, name: row.tutorName });
+        tutorBySlot.set(row.slotId, {
+          id: row.tutorId,
+          name: row.tutorName,
+          avatarUrl: userAvatarUrl(
+            row.tutorId,
+            row.tutorAvatarKey,
+            row.tutorUpdatedAt,
+          ),
+        });
       }
     }
 
@@ -742,6 +773,7 @@ export class RegistrationsService {
       parent: {
         id: parent.id,
         name: parent.name,
+        avatarUrl: userAvatarUrl(parent.id, parent.avatarKey, parent.updatedAt),
         email: parent.email ?? null,
         phone: parent.phone ?? null,
       },
@@ -749,6 +781,11 @@ export class RegistrationsService {
         id: student.id,
         parentId: student.parentId,
         name: student.name,
+        avatarUrl: studentAvatarUrl(
+          student.id,
+          student.avatarKey,
+          student.updatedAt,
+        ),
         gender: student.gender,
         birthDate: formatDateOnly(student.birthDate),
         schoolName: student.schoolName,

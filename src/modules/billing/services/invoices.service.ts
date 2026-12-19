@@ -5,9 +5,10 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { buildSearchCondition, resolveOrderBy } from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
@@ -15,6 +16,7 @@ import {
   invoiceItems,
   invoices,
   paymentTransactions,
+  students,
   users,
 } from '../../../infrastructure/database/schema/index.js';
 import type { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
@@ -169,6 +171,8 @@ export class InvoicesService {
         .select({
           invoice: invoices,
           parentName: users.name,
+          parentAvatarKey: users.avatarKey,
+          parentUpdatedAt: users.updatedAt,
           sessionCount: sql<number>`(select count(*)::int from ${invoiceItems} where ${invoiceItems.invoiceId} = ${invoices.id})`,
         })
         .from(invoices)
@@ -186,7 +190,18 @@ export class InvoicesService {
 
     const total = Number(totalRow?.total ?? 0);
     return {
-      data: rows.map((row) => this.mapListItem(row.invoice, row.parentName, Number(row.sessionCount ?? 0))),
+      data: rows.map((row) =>
+        this.mapListItem(
+          row.invoice,
+          row.parentName,
+          Number(row.sessionCount ?? 0),
+          userAvatarUrl(
+            row.invoice.parentId,
+            row.parentAvatarKey,
+            row.parentUpdatedAt,
+          ),
+        ),
+      ),
       total,
       page,
       limit,
@@ -253,7 +268,12 @@ export class InvoicesService {
 
   private async getDetail(id: string): Promise<InvoiceDetailDto> {
     const [row] = await this.db
-      .select({ invoice: invoices, parentName: users.name })
+      .select({
+        invoice: invoices,
+        parentName: users.name,
+        parentAvatarKey: users.avatarKey,
+        parentUpdatedAt: users.updatedAt,
+      })
       .from(invoices)
       .innerJoin(users, eq(invoices.parentId, users.id))
       .where(eq(invoices.id, id))
@@ -279,21 +299,41 @@ export class InvoicesService {
       .orderBy(desc(paymentTransactions.createdAt), desc(paymentTransactions.id))
       .limit(1);
 
-    const students = new Map<
+    const studentIds = [...new Set(items.map((item) => item.studentId))];
+    const studentRows =
+      studentIds.length === 0
+        ? []
+        : await this.db
+            .select({
+              id: students.id,
+              avatarKey: students.avatarKey,
+              updatedAt: students.updatedAt,
+            })
+            .from(students)
+            .where(inArray(students.id, studentIds));
+    const studentAvatarById = new Map(
+      studentRows.map((row) => [
+        row.id,
+        studentAvatarUrl(row.id, row.avatarKey, row.updatedAt),
+      ]),
+    );
+
+    const studentsMap = new Map<
       string,
       InvoiceDetailDto['students'][number]
     >();
     for (const item of items) {
-      let group = students.get(item.studentId);
+      let group = studentsMap.get(item.studentId);
       if (!group) {
         group = {
           studentId: item.studentId,
           studentName: item.studentName,
+          studentAvatarUrl: studentAvatarById.get(item.studentId) ?? null,
           sessionCount: 0,
           total: 0,
           items: [],
         };
-        students.set(item.studentId, group);
+        studentsMap.set(item.studentId, group);
       }
       group.sessionCount += 1;
       group.total += item.amount;
@@ -307,7 +347,16 @@ export class InvoicesService {
       });
     }
 
-    const base = this.mapListItem(row.invoice, row.parentName, items.length);
+    const base = this.mapListItem(
+      row.invoice,
+      row.parentName,
+      items.length,
+      userAvatarUrl(
+        row.invoice.parentId,
+        row.parentAvatarKey,
+        row.parentUpdatedAt,
+      ),
+    );
     return {
       id: base.id,
       invoiceNumber: base.invoiceNumber,
@@ -316,6 +365,7 @@ export class InvoicesService {
       periodEnd: base.periodEnd,
       parentId: base.parentId,
       parentName: base.parentName,
+      parentAvatarUrl: base.parentAvatarUrl,
       sessionCount: base.sessionCount,
       total: base.total,
       status: base.status,
@@ -326,7 +376,7 @@ export class InvoicesService {
       paymentProvider: base.paymentProvider,
       paidBy: base.paidBy,
       payment: latestPayment ? toInvoicePaymentDto(latestPayment) : null,
-      students: [...students.values()],
+      students: [...studentsMap.values()],
     };
   }
 
@@ -334,6 +384,7 @@ export class InvoicesService {
     invoice: typeof invoices.$inferSelect,
     parentName: string,
     sessionCount: number,
+    parentAvatarUrl: string | null,
   ): InvoiceListItemDto {
     return {
       id: invoice.id,
@@ -343,6 +394,7 @@ export class InvoicesService {
       periodEnd: invoice.periodEnd,
       parentId: invoice.parentId,
       parentName,
+      parentAvatarUrl,
       sessionCount,
       total: invoice.total,
       status: invoice.status,

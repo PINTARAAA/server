@@ -28,6 +28,9 @@ export class InvoiceListItemDto {
   @ApiProperty({ example: 'Siti Aminah' })
   parentName!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  parentAvatarUrl!: string | null;
+
   @ApiProperty({ example: 4 })
   sessionCount!: number;
 
@@ -160,6 +163,9 @@ export class InvoiceStudentGroupDto {
 
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
+
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl!: string | null;
 
   @ApiProperty({ example: 4 })
   sessionCount!: number;

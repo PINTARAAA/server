@@ -7,8 +7,15 @@ import {
 } from '@nestjs/common';
 import type { Readable } from 'node:stream';
 import * as argon2 from 'argon2';
-import { and, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
+import {
+  buildAvatarKey,
+  prepareAvatarUpload,
+  removeAvatar,
+  storeAvatar,
+  type AvatarUploadFile,
+} from '../../common/upload/avatar.util.js';
 import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
 import { executePaginatedList } from '../../common/query/list-query.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
@@ -22,6 +29,7 @@ import {
 import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
 import type { CreateUserDto } from './dto/create-user.dto.js';
 import type { ListUsersQueryDto } from './dto/list-users-query.dto.js';
+import type { UpdateUserDto } from './dto/update-user.dto.js';
 
 @Injectable()
 export class UsersService {
@@ -150,6 +158,130 @@ export class UsersService {
     } catch {
       throw new NotFoundException('Foto profil tidak ditemukan');
     }
+  }
+
+  async update(id: string, dto: UpdateUserDto): Promise<PublicUser> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!user) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    const nextName = dto.name !== undefined ? dto.name : user.name;
+    const nextEmail = dto.email !== undefined ? dto.email : user.email;
+    const nextPhone = dto.phone !== undefined ? dto.phone : user.phone;
+    if (!nextEmail && !nextPhone) {
+      throw new BadRequestException('Email atau nomor telepon wajib diisi');
+    }
+
+    const identifierConditions: SQL[] = [];
+    if (nextEmail) identifierConditions.push(eq(users.email, nextEmail));
+    if (nextPhone) identifierConditions.push(eq(users.phone, nextPhone));
+    if (identifierConditions.length > 0) {
+      const [existing] = await this.db
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            ne(users.id, id),
+            identifierConditions.length === 1
+              ? identifierConditions[0]
+              : or(...identifierConditions),
+          ),
+        )
+        .limit(1);
+      if (existing) {
+        throw new ConflictException('Email atau nomor telepon sudah terdaftar');
+      }
+    }
+
+    const identityChanged =
+      nextEmail !== user.email || nextPhone !== user.phone;
+    const now = new Date();
+    try {
+      const [updated] = await this.db
+        .update(users)
+        .set({
+          name: nextName,
+          email: nextEmail,
+          phone: nextPhone,
+          updatedAt: now,
+          ...(identityChanged
+            ? { tokenVersion: sql`${users.tokenVersion} + 1` }
+            : {}),
+        })
+        .where(eq(users.id, id))
+        .returning();
+      if (!updated) {
+        throw new NotFoundException('Akun tidak ditemukan');
+      }
+      return toPublicUser(updated);
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') {
+        throw new ConflictException('Email atau nomor telepon sudah terdaftar');
+      }
+      throw error;
+    }
+  }
+
+  async uploadAvatar(
+    id: string,
+    file?: AvatarUploadFile,
+  ): Promise<PublicUser> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!user) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    const { mimeType, extension } = prepareAvatarUpload(file);
+    const avatarKey = buildAvatarKey('avatars', id, extension);
+    await storeAvatar(this.storage, avatarKey, file!.buffer, mimeType);
+
+    let updated: typeof users.$inferSelect | undefined;
+    try {
+      [updated] = await this.db
+        .update(users)
+        .set({ avatarKey, avatarMimeType: mimeType, updatedAt: new Date() })
+        .where(eq(users.id, id))
+        .returning();
+    } catch (error) {
+      await removeAvatar(this.storage, avatarKey);
+      throw error;
+    }
+
+    if (!updated) {
+      await removeAvatar(this.storage, avatarKey);
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    if (user.avatarKey && user.avatarKey !== avatarKey) {
+      await removeAvatar(this.storage, user.avatarKey);
+    }
+
+    return toPublicUser(updated);
+  }
+
+  async deleteAvatar(id: string): Promise<PublicUser> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
+    if (!user) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    if (!user.avatarKey) {
+      return toPublicUser(user);
+    }
+
+    const [updated] = await this.db
+      .update(users)
+      .set({ avatarKey: null, avatarMimeType: null, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundException('Akun tidak ditemukan');
+    }
+
+    await removeAvatar(this.storage, user.avatarKey);
+    return toPublicUser(updated);
   }
 
   async updateStatus(id: string, status: UserStatus): Promise<PublicUser> {

@@ -26,6 +26,9 @@ export class StudentSummaryDto {
   @ApiProperty({ example: 'Siti Aminah' })
   parentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 'Budi' })
   name!: string;
 
@@ -85,6 +88,9 @@ export class StudentParentDto {
   @ApiProperty({ example: 'Siti Aminah' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 'siti@example.com', nullable: true })
   email!: string | null;
 
@@ -134,6 +140,9 @@ export class StudentDetailDto {
 
   @ApiProperty({ example: 'Budi' })
   name!: string;
+
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ enum: ['MALE', 'FEMALE'], example: 'MALE' })
   gender!: StudentGender;

@@ -33,6 +33,7 @@ import {
 } from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -129,6 +130,8 @@ type SessionContext = {
   level: typeof educationLevels.$inferSelect;
   tutorId: string;
   tutorName: string;
+  tutorAvatarKey: string | null;
+  tutorUpdatedAt: Date;
 };
 
 @Injectable()
@@ -483,8 +486,12 @@ export class LessonSessionsService {
           session: lessonSessions,
           studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
           tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
         })
         .from(lessonSessions)
         .innerJoin(
@@ -527,8 +534,24 @@ export class LessonSessionsService {
       data: rows.map((row) =>
         this.mapSession(
           row.session,
-          { id: row.studentId, name: row.studentName },
-          { id: row.tutorId, name: row.tutorName },
+          {
+            id: row.studentId,
+            name: row.studentName,
+            avatarUrl: studentAvatarUrl(
+              row.studentId,
+              row.studentAvatarKey,
+              row.studentUpdatedAt,
+            ),
+          },
+          {
+            id: row.tutorId,
+            name: row.tutorName,
+            avatarUrl: userAvatarUrl(
+              row.tutorId,
+              row.tutorAvatarKey,
+              row.tutorUpdatedAt,
+            ),
+          },
           subjectMap.get(row.session.id) ?? [],
         ),
       ),
@@ -561,7 +584,12 @@ export class LessonSessionsService {
 
     const [studentRows, tutorRows, subjectOptions] = await Promise.all([
       this.db
-        .selectDistinct({ id: students.id, name: students.name })
+        .selectDistinct({
+          id: students.id,
+          name: students.name,
+          avatarKey: students.avatarKey,
+          updatedAt: students.updatedAt,
+        })
         .from(students)
         .where(
           studentConditions.length > 0 ? and(...studentConditions) : undefined,
@@ -569,11 +597,23 @@ export class LessonSessionsService {
         .orderBy(asc(students.name)),
       user.role === 'ADMIN'
         ? this.db
-            .select({ id: users.id, name: users.name })
+            .select({
+              id: users.id,
+              name: users.name,
+              avatarKey: users.avatarKey,
+              updatedAt: users.updatedAt,
+            })
             .from(users)
             .where(eq(users.role, 'TUTOR'))
             .orderBy(asc(users.name))
-        : Promise.resolve([] as Array<{ id: string; name: string }>),
+        : Promise.resolve(
+            [] as Array<{
+              id: string;
+              name: string;
+              avatarKey: string | null;
+              updatedAt: Date;
+            }>,
+          ),
       this.db
         .select({ id: subjects.id, name: subjects.name })
         .from(subjects)
@@ -581,8 +621,16 @@ export class LessonSessionsService {
     ]);
 
     return {
-      students: studentRows,
-      tutors: tutorRows,
+      students: studentRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        avatarUrl: studentAvatarUrl(row.id, row.avatarKey, row.updatedAt),
+      })),
+      tutors: tutorRows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        avatarUrl: userAvatarUrl(row.id, row.avatarKey, row.updatedAt),
+      })),
       subjects: subjectOptions,
     };
   }
@@ -594,7 +642,15 @@ export class LessonSessionsService {
     return this.mapSession(
       context.session,
       context.student,
-      { id: context.tutorId, name: context.tutorName },
+      {
+        id: context.tutorId,
+        name: context.tutorName,
+        avatarUrl: userAvatarUrl(
+          context.tutorId,
+          context.tutorAvatarKey,
+          context.tutorUpdatedAt,
+        ),
+      },
       subjectMap.get(id) ?? [],
     );
   }
@@ -944,6 +1000,8 @@ export class LessonSessionsService {
         level: educationLevels,
         tutorId: users.id,
         tutorName: users.name,
+        tutorAvatarKey: users.avatarKey,
+        tutorUpdatedAt: users.updatedAt,
       })
       .from(lessonSessions)
       .innerJoin(
@@ -1004,15 +1062,29 @@ export class LessonSessionsService {
     return this.mapSession(
       context.session,
       context.student,
-      { id: context.tutorId, name: context.tutorName },
+      {
+        id: context.tutorId,
+        name: context.tutorName,
+        avatarUrl: userAvatarUrl(
+          context.tutorId,
+          context.tutorAvatarKey,
+          context.tutorUpdatedAt,
+        ),
+      },
       subjectMap.get(id) ?? [],
     );
   }
 
   private mapSession(
     session: typeof lessonSessions.$inferSelect,
-    student: { id: string; name: string },
-    tutor: { id: string; name: string },
+    student: {
+      id: string;
+      name: string;
+      avatarUrl?: string | null;
+      avatarKey?: string | null;
+      updatedAt?: Date;
+    },
+    tutor: { id: string; name: string; avatarUrl: string | null },
     subjects: LessonSessionSubjectDto[],
   ): LessonSessionDto {
     const pricePerSession = toNullableNumber(session.pricePerSession);
@@ -1026,8 +1098,17 @@ export class LessonSessionsService {
       scheduleAdjustmentId: session.scheduleAdjustmentId ?? null,
       studentId: student.id,
       studentName: student.name,
+      studentAvatarUrl:
+        student.avatarUrl !== undefined
+          ? student.avatarUrl
+          : studentAvatarUrl(
+              student.id,
+              student.avatarKey,
+              student.updatedAt ?? session.updatedAt,
+            ),
       tutorId: tutor.id,
       tutorName: tutor.name,
+      tutorAvatarUrl: tutor.avatarUrl,
       sessionDate: formatDateOnly(session.sessionDate as unknown as string | Date),
       startTime: formatTime(session.startTime),
       endTime: session.endTime ? formatTime(session.endTime) : null,

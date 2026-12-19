@@ -26,18 +26,22 @@ export interface UnbilledSessionSnapshot {
   sessionDurationMinutes: number;
   studentId: string;
   studentName: string;
+  studentAvatarUrl?: string | null;
   parentId: string;
   parentName: string;
+  parentAvatarUrl?: string | null;
   parentEmail: string | null;
   parentPhone: string | null;
   tutorId: string;
   tutorName: string;
+  tutorAvatarUrl?: string | null;
   subjectNames: string[];
 }
 
 export interface ParentSessionGroup {
   parentId: string;
   parentName: string;
+  parentAvatarUrl?: string | null;
   parentEmail: string | null;
   parentPhone: string | null;
   total: number;
@@ -47,6 +51,7 @@ export interface ParentSessionGroup {
 export interface TutorSessionGroup {
   tutorId: string;
   tutorName: string;
+  tutorAvatarUrl?: string | null;
   total: number;
   sessions: UnbilledSessionSnapshot[];
 }
@@ -101,6 +106,7 @@ export function groupSessionsByParent(
       group = {
         parentId: session.parentId,
         parentName: session.parentName,
+        parentAvatarUrl: session.parentAvatarUrl,
         parentEmail: session.parentEmail ?? null,
         parentPhone: session.parentPhone ?? null,
         total: 0,
@@ -127,6 +133,7 @@ export function groupSessionsByTutor(
       group = {
         tutorId: session.tutorId,
         tutorName: session.tutorName,
+        tutorAvatarUrl: session.tutorAvatarUrl,
         total: 0,
         sessions: [],
       };
@@ -157,6 +164,7 @@ export function buildInvoicePreview(
       parent = {
         parentId: session.parentId,
         parentName: session.parentName,
+        parentAvatarUrl: session.parentAvatarUrl,
         sessionCount: 0,
         totalAmount: 0,
         students: [],
@@ -173,6 +181,7 @@ export function buildInvoicePreview(
       student = {
         studentId: session.studentId,
         studentName: session.studentName,
+        studentAvatarUrl: session.studentAvatarUrl,
         sessionCount: 0,
         totalAmount: 0,
         sessions: [],
@@ -207,6 +216,9 @@ export function buildInvoicePreview(
         .map((student) => ({
           studentId: student.studentId,
           studentName: student.studentName,
+          ...(student.studentAvatarUrl !== undefined
+            ? { studentAvatarUrl: student.studentAvatarUrl }
+            : {}),
           sessionCount: student.sessionCount,
           totalAmount: student.totalAmount,
           sessions: student.sessions.sort(
@@ -218,6 +230,9 @@ export function buildInvoicePreview(
       return {
         parentId: parent.parentId,
         parentName: parent.parentName,
+        ...(parent.parentAvatarUrl !== undefined
+          ? { parentAvatarUrl: parent.parentAvatarUrl }
+          : {}),
         sessionCount: parent.sessionCount,
         totalAmount: parent.totalAmount,
         students,
@@ -249,6 +264,7 @@ export function buildPayoutPreview(
       tutor = {
         tutorId: session.tutorId,
         tutorName: session.tutorName,
+        tutorAvatarUrl: session.tutorAvatarUrl,
         sessionCount: 0,
         totalAmount: 0,
         sessions: [],
@@ -261,6 +277,9 @@ export function buildPayoutPreview(
       sessionId: session.sessionId,
       sessionDate: session.sessionDate,
       studentName: session.studentName,
+      ...(session.studentAvatarUrl !== undefined
+        ? { studentAvatarUrl: session.studentAvatarUrl }
+        : {}),
       amount: session.tutorFee,
       isOutsidePeriod:
         session.sessionDate < period.periodStart || session.sessionDate > period.periodEnd,
@@ -275,6 +294,9 @@ export function buildPayoutPreview(
     .map((tutor) => ({
       tutorId: tutor.tutorId,
       tutorName: tutor.tutorName,
+      ...(tutor.tutorAvatarUrl !== undefined
+        ? { tutorAvatarUrl: tutor.tutorAvatarUrl }
+        : {}),
       sessionCount: tutor.sessionCount,
       totalAmount: tutor.totalAmount,
       sessions: tutor.sessions.sort(

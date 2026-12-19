@@ -1369,8 +1369,8 @@ describe('LessonSessionsService', () => {
     const result = await service.getFilterOptions(adminUser);
 
     expect(result).toEqual({
-      students: [{ id: 'student-1', name: 'Budi' }],
-      tutors: [{ id: 'tutor-1', name: 'Tutor Baru' }],
+      students: [{ id: 'student-1', name: 'Budi', avatarUrl: null }],
+      tutors: [{ id: 'tutor-1', name: 'Tutor Baru', avatarUrl: null }],
       subjects: [{ id: 'subject-1', name: 'Matematika' }],
     });
 
@@ -1392,6 +1392,6 @@ describe('LessonSessionsService', () => {
     const tutorResult = await tutorService.getFilterOptions(tutorUser);
 
     expect(tutorResult.tutors).toEqual([]);
-    expect(tutorResult.students).toEqual([{ id: 'student-1', name: 'Budi' }]);
+    expect(tutorResult.students).toEqual([{ id: 'student-1', name: 'Budi', avatarUrl: null }]);
   });
 });

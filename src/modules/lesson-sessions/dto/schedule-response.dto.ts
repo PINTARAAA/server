@@ -50,6 +50,7 @@ export class ScheduleSlotItemDto {
   student!: {
     id: string;
     name: string;
+    avatarUrl: string | null;
     address: string;
     gradeName: string;
     levelName: string;
@@ -61,7 +62,7 @@ export class ScheduleSlotItemDto {
       name: 'Tutor Budi',
     },
   })
-  tutor!: { id: string; name: string };
+  tutor!: { id: string; name: string; avatarUrl: string | null };
 
   @ApiProperty({ example: true })
   isActive!: boolean;
@@ -138,6 +139,9 @@ export class ScheduleParentDto {
 
   @ApiProperty({ example: 'Ibu Budi' })
   name!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ example: 'ibu.budi@example.com', nullable: true })
   email!: string | null;

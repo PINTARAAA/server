@@ -26,6 +26,9 @@ export class CandidateDto {
   @ApiProperty({ example: 'Tutor Baru' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 2.35, nullable: true, type: Number })
   distanceKm!: number | null;
 

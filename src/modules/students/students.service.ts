@@ -1,9 +1,11 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   and,
@@ -16,9 +18,20 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import type { Readable } from 'node:stream';
 import type { DbExecutor } from '../../common/database/db-executor.js';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
+import {
+  buildAvatarKey,
+  prepareAvatarUpload,
+  readAvatar,
+  removeAvatar,
+  storeAvatar,
+  studentAvatarUrl,
+  userAvatarUrl,
+  type AvatarUploadFile,
+} from '../../common/upload/avatar.util.js';
 import {
   buildSearchCondition,
   resolveOrderBy,
@@ -36,6 +49,7 @@ import {
 } from '../../common/registrations/registration.helpers.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
 import {
   educationLevels,
   grades,
@@ -98,6 +112,7 @@ export class StudentsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly activityLogsService: ActivityLogsService,
+    @Optional() @Inject(STORAGE) private readonly storage?: StorageService,
   ) {}
 
   async findAll(
@@ -200,6 +215,11 @@ export class StudentsService {
           id: row.student.id,
           parentId: row.student.parentId,
           parentName: row.parentName,
+          avatarUrl: studentAvatarUrl(
+            row.student.id,
+            row.student.avatarKey,
+            row.student.updatedAt,
+          ),
           name: row.student.name,
           gender: row.student.gender,
           birthDate: formatDateOnly(row.student.birthDate),
@@ -479,6 +499,133 @@ export class StudentsService {
     });
 
     return this.loadDetail(id);
+  }
+
+  async uploadAvatar(
+    user: AuthUser,
+    id: string,
+    file?: AvatarUploadFile,
+  ): Promise<StudentDetailDto> {
+    const context = await this.getStudentContext(this.db, id);
+    this.ensureOwnership(user, context.student.parentId);
+
+    const { mimeType, extension } = prepareAvatarUpload(file);
+    const avatarKey = buildAvatarKey('avatars/students', id, extension);
+    await storeAvatar(this.storage, avatarKey, file!.buffer, mimeType);
+
+    try {
+      await this.db
+        .update(students)
+        .set({ avatarKey, avatarMimeType: mimeType, updatedAt: new Date() })
+        .where(eq(students.id, id));
+    } catch (error) {
+      await removeAvatar(this.storage, avatarKey);
+      throw error;
+    }
+
+    if (context.student.avatarKey && context.student.avatarKey !== avatarKey) {
+      await removeAvatar(this.storage, context.student.avatarKey);
+    }
+
+    return this.loadDetail(id);
+  }
+
+  async deleteAvatar(user: AuthUser, id: string): Promise<StudentDetailDto> {
+    const context = await this.getStudentContext(this.db, id);
+    this.ensureOwnership(user, context.student.parentId);
+
+    if (!context.student.avatarKey) {
+      return this.loadDetail(id);
+    }
+
+    await this.db
+      .update(students)
+      .set({ avatarKey: null, avatarMimeType: null, updatedAt: new Date() })
+      .where(eq(students.id, id));
+    await removeAvatar(this.storage, context.student.avatarKey);
+
+    return this.loadDetail(id);
+  }
+
+  async getAvatar(
+    user: AuthUser,
+    id: string,
+  ): Promise<{ stream: Readable; mimeType: string }> {
+    const [student] = await this.db
+      .select({
+        id: students.id,
+        parentId: students.parentId,
+        avatarKey: students.avatarKey,
+        avatarMimeType: students.avatarMimeType,
+      })
+      .from(students)
+      .where(eq(students.id, id))
+      .limit(1);
+
+    if (!student) {
+      throw new NotFoundException('Siswa tidak ditemukan');
+    }
+
+    if (user.role === 'PARENT') {
+      this.ensureOwnership(user, student.parentId);
+    } else if (user.role === 'TUTOR') {
+      const hasAccess = await this.tutorHasStudentRelation(user.id, id);
+      if (!hasAccess) {
+        throw new ForbiddenException('Anda tidak memiliki akses ke siswa ini');
+      }
+    } else if (user.role !== 'ADMIN') {
+      throw new ForbiddenException('Role is not allowed');
+    }
+
+    return readAvatar(
+      this.storage,
+      student.avatarKey,
+      student.avatarMimeType,
+      'Foto profil siswa tidak ditemukan',
+    );
+  }
+
+  private async tutorHasStudentRelation(
+    tutorId: string,
+    studentId: string,
+  ): Promise<boolean> {
+    const [assignment] = await this.db
+      .select({ id: studentAssignments.id })
+      .from(studentAssignments)
+      .innerJoin(
+        studentRegistrations,
+        eq(studentAssignments.registrationId, studentRegistrations.id),
+      )
+      .where(
+        and(
+          eq(studentAssignments.tutorId, tutorId),
+          eq(studentRegistrations.studentId, studentId),
+        ),
+      )
+      .limit(1);
+    if (assignment) {
+      return true;
+    }
+
+    const [offer] = await this.db
+      .select({ id: tutorOffers.id })
+      .from(tutorOffers)
+      .innerJoin(
+        registrationScheduleSlots,
+        eq(tutorOffers.registrationSlotId, registrationScheduleSlots.id),
+      )
+      .innerJoin(
+        studentRegistrations,
+        eq(registrationScheduleSlots.registrationId, studentRegistrations.id),
+      )
+      .where(
+        and(
+          eq(tutorOffers.tutorId, tutorId),
+          eq(studentRegistrations.studentId, studentId),
+        ),
+      )
+      .limit(1);
+    return Boolean(offer);
   }
 
   async getLevelChangeImpact(
@@ -1044,6 +1191,11 @@ export class StudentsService {
     return {
       id: student.id,
       parentId: student.parentId,
+      avatarUrl: studentAvatarUrl(
+        student.id,
+        student.avatarKey,
+        student.updatedAt,
+      ),
       name: student.name,
       gender: student.gender,
       birthDate: formatDateOnly(student.birthDate),
@@ -1062,6 +1214,11 @@ export class StudentsService {
       parent: {
         id: parent.id,
         name: parent.name,
+        avatarUrl: userAvatarUrl(
+          parent.id,
+          parent.avatarKey,
+          parent.updatedAt ?? student.updatedAt,
+        ),
         email: parent.email ?? null,
         phone: parent.phone ?? null,
       },

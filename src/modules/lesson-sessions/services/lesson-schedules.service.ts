@@ -23,6 +23,7 @@ import {
   buildSearchCondition,
   escapeLikePattern,
 } from '../../../common/query/list-query.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -213,17 +214,23 @@ export class LessonSchedulesService {
         endTime: lessonScheduleSlots.endTime,
         studentId: students.id,
         studentName: students.name,
+        studentAvatarKey: students.avatarKey,
+        studentUpdatedAt: students.updatedAt,
         studentAddress: students.address,
         studentLatitude: students.latitude,
         studentLongitude: students.longitude,
         studentParentId: students.parentId,
         parentName: parentUsers.name,
+        parentAvatarKey: parentUsers.avatarKey,
+        parentUpdatedAt: parentUsers.updatedAt,
         parentEmail: parentUsers.email,
         parentPhone: parentUsers.phone,
         gradeName: grades.name,
         levelName: educationLevels.name,
         tutorId: users.id,
         tutorName: users.name,
+        tutorAvatarKey: users.avatarKey,
+        tutorUpdatedAt: users.updatedAt,
         isActive: lessonScheduleSlots.isActive,
         createdAt: lessonScheduleSlots.createdAt,
         updatedAt: lessonScheduleSlots.updatedAt,
@@ -330,14 +337,32 @@ export class LessonSchedulesService {
       student: {
         id: row.studentId,
         name: row.studentName,
+        avatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         address: row.studentAddress,
         gradeName: row.gradeName,
         levelName: row.levelName,
       },
-      tutor: { id: row.tutorId, name: row.tutorName },
+      tutor: {
+        id: row.tutorId,
+        name: row.tutorName,
+        avatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
+      },
       parent: {
         id: row.studentParentId,
         name: row.parentName,
+        avatarUrl: userAvatarUrl(
+          row.studentParentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         email: row.parentEmail ?? null,
         phone: row.parentPhone ?? null,
       },
@@ -437,11 +462,15 @@ export class LessonSchedulesService {
         endTime: lessonScheduleSlots.endTime,
         studentId: students.id,
         studentName: students.name,
+        studentAvatarKey: students.avatarKey,
+        studentUpdatedAt: students.updatedAt,
         studentAddress: students.address,
         gradeName: grades.name,
         levelName: educationLevels.name,
         tutorId: users.id,
         tutorName: users.name,
+        tutorAvatarKey: users.avatarKey,
+        tutorUpdatedAt: users.updatedAt,
         isActive: lessonScheduleSlots.isActive,
       })
       .from(lessonScheduleSlots)
@@ -548,11 +577,24 @@ export class LessonSchedulesService {
           student: {
             id: row.studentId,
             name: row.studentName,
+            avatarUrl: studentAvatarUrl(
+              row.studentId,
+              row.studentAvatarKey,
+              row.studentUpdatedAt,
+            ),
             address: row.studentAddress,
             gradeName: row.gradeName,
             levelName: row.levelName,
           },
-          tutor: { id: row.tutorId, name: row.tutorName },
+          tutor: {
+            id: row.tutorId,
+            name: row.tutorName,
+            avatarUrl: userAvatarUrl(
+              row.tutorId,
+              row.tutorAvatarKey,
+              row.tutorUpdatedAt,
+            ),
+          },
           isActive: row.isActive,
           adjustments: slotAdjustments.map(mapAdjustment),
           effectiveState:

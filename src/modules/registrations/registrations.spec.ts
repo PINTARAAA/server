@@ -701,6 +701,7 @@ describe('RegistrationsService workflow status and plotted tutor', () => {
     expect(result.scheduleSlots[0]?.tutor).toEqual({
       id: 'tutor-1',
       name: 'Tutor A',
+      avatarUrl: null,
     });
   });
 

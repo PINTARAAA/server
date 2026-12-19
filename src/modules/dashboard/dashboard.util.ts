@@ -19,6 +19,8 @@ export interface DashboardSlot {
   endTime: string;
   studentName: string;
   tutorName: string;
+  studentAvatarUrl?: string | null;
+  tutorAvatarUrl?: string | null;
 }
 
 export interface DashboardSessionRow {
@@ -35,6 +37,8 @@ export interface ResolvedOccurrence {
   endTime: string;
   studentName: string;
   tutorName: string;
+  studentAvatarUrl?: string | null;
+  tutorAvatarUrl?: string | null;
   subjectNames: string[];
 }
 
@@ -154,6 +158,8 @@ export function computeScheduleData(
         endTime,
         studentName: slot.studentName,
         tutorName: slot.tutorName,
+        studentAvatarUrl: slot.studentAvatarUrl,
+        tutorAvatarUrl: slot.tutorAvatarUrl,
         subjectNames,
       };
 

@@ -176,6 +176,13 @@
       "when": 1797641152068,
       "tag": "0024_education_level_thumbnail_description",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797645589176,
+      "tag": "0025_bored_jamie_braddock",
+      "breakpoints": true
     }
   ]
 }

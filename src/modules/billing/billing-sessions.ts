@@ -13,6 +13,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { studentAvatarUrl, userAvatarUrl } from '../../common/upload/avatar.util.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
   invoiceItems,
@@ -45,12 +46,18 @@ async function loadSessions(
       sessionDurationMinutes: lessonSessions.sessionDurationMinutes,
       studentId: students.id,
       studentName: students.name,
+      studentAvatarKey: students.avatarKey,
+      studentUpdatedAt: students.updatedAt,
       parentId: students.parentId,
       parentName: parentUsers.name,
+      parentAvatarKey: parentUsers.avatarKey,
+      parentUpdatedAt: parentUsers.updatedAt,
       parentEmail: parentUsers.email,
       parentPhone: parentUsers.phone,
       tutorId: studentAssignments.tutorId,
       tutorName: tutorUsers.name,
+      tutorAvatarKey: tutorUsers.avatarKey,
+      tutorUpdatedAt: tutorUsers.updatedAt,
     })
     .from(lessonSessions)
     .innerJoin(
@@ -92,12 +99,27 @@ async function loadSessions(
     sessionDurationMinutes: Number(row.sessionDurationMinutes ?? 0),
     studentId: row.studentId,
     studentName: row.studentName,
+    studentAvatarUrl: studentAvatarUrl(
+      row.studentId,
+      row.studentAvatarKey,
+      row.studentUpdatedAt,
+    ),
     parentId: row.parentId,
     parentName: row.parentName,
+    parentAvatarUrl: userAvatarUrl(
+      row.parentId,
+      row.parentAvatarKey,
+      row.parentUpdatedAt,
+    ),
     parentEmail: row.parentEmail ?? null,
     parentPhone: row.parentPhone ?? null,
     tutorId: row.tutorId,
     tutorName: row.tutorName,
+    tutorAvatarUrl: userAvatarUrl(
+      row.tutorId,
+      row.tutorAvatarKey,
+      row.tutorUpdatedAt,
+    ),
     subjectNames: subjectMap.get(row.sessionId) ?? [],
   }));
 }

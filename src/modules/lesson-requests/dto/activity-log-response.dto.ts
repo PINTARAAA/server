@@ -8,6 +8,9 @@ export class ActivityActorDto {
   @ApiProperty({ example: 'Admin' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ enum: ['ADMIN', 'TUTOR', 'PARENT'], example: 'ADMIN' })
   role!: 'ADMIN' | 'TUTOR' | 'PARENT';
 }

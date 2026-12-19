@@ -23,6 +23,7 @@ import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { resolveOrderBy } from '../../../common/query/list-query.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -79,7 +80,11 @@ function toIso(value: Date | string): string {
 interface RequestDetailRow {
   request: typeof lessonRequests.$inferSelect;
   requesterName: string;
+  requesterAvatarKey: string | null;
+  requesterUpdatedAt: Date;
   lastProposedByName: string;
+  lastProposedByAvatarKey: string | null;
+  lastProposedByUpdatedAt: Date;
   context: SlotContext;
 }
 
@@ -536,13 +541,21 @@ export class LessonRequestsService {
     const baseSelect = {
       request: lessonRequests,
       requesterName: requesterUsers.name,
+      requesterAvatarKey: requesterUsers.avatarKey,
+      requesterUpdatedAt: requesterUsers.updatedAt,
       lastProposedByName: lastProposedByUsers.name,
+      lastProposedByAvatarKey: lastProposedByUsers.avatarKey,
+      lastProposedByUpdatedAt: lastProposedByUsers.updatedAt,
       assignmentId: studentAssignments.id,
       studentId: students.id,
       studentName: students.name,
+      studentAvatarKey: students.avatarKey,
+      studentUpdatedAt: students.updatedAt,
       studentParentId: students.parentId,
       tutorId: tutorUsers.id,
       tutorName: tutorUsers.name,
+      tutorAvatarKey: tutorUsers.avatarKey,
+      tutorUpdatedAt: tutorUsers.updatedAt,
       dayOfWeek: lessonScheduleSlots.dayOfWeek,
       startTime: lessonScheduleSlots.startTime,
       endTime: lessonScheduleSlots.endTime,
@@ -638,7 +651,15 @@ export class LessonRequestsService {
           id: request.id,
           type: request.type,
           status: request.status,
-          student: { id: row.studentId, name: row.studentName },
+          student: {
+            id: row.studentId,
+            name: row.studentName,
+            avatarUrl: studentAvatarUrl(
+              row.studentId,
+              row.studentAvatarKey,
+              row.studentUpdatedAt,
+            ),
+          },
           assignmentId: row.assignmentId,
           scheduleSlot: {
             id: request.scheduleSlotId,
@@ -651,15 +672,33 @@ export class LessonRequestsService {
               )
               .map((subject) => ({ id: subject.id, name: subject.name })),
           },
-          tutor: { id: row.tutorId, name: row.tutorName },
+          tutor: {
+            id: row.tutorId,
+            name: row.tutorName,
+            avatarUrl: userAvatarUrl(
+              row.tutorId,
+              row.tutorAvatarKey,
+              row.tutorUpdatedAt,
+            ),
+          },
           requester: {
             id: request.requesterId,
             name: row.requesterName,
+            avatarUrl: userAvatarUrl(
+              request.requesterId,
+              row.requesterAvatarKey,
+              row.requesterUpdatedAt,
+            ),
             role: request.requesterRole as 'PARENT' | 'TUTOR',
           },
           lastProposedBy: {
             id: request.lastProposedBy,
             name: row.lastProposedByName,
+            avatarUrl: userAvatarUrl(
+              request.lastProposedBy,
+              row.lastProposedByAvatarKey,
+              row.lastProposedByUpdatedAt,
+            ),
             role: lastProposedByRole,
           },
           reason: request.reason,
@@ -700,7 +739,11 @@ export class LessonRequestsService {
       .select({
         request: lessonRequests,
         requesterName: requesterUsers.name,
+        requesterAvatarKey: requesterUsers.avatarKey,
+        requesterUpdatedAt: requesterUsers.updatedAt,
         lastProposedByName: lastProposedByUsers.name,
+        lastProposedByAvatarKey: lastProposedByUsers.avatarKey,
+        lastProposedByUpdatedAt: lastProposedByUsers.updatedAt,
       })
       .from(lessonRequests)
       .innerJoin(
@@ -776,7 +819,15 @@ export class LessonRequestsService {
       id: request.id,
       type: request.type,
       status: request.status,
-      student: { id: context.studentId, name: context.studentName },
+      student: {
+        id: context.studentId,
+        name: context.studentName,
+        avatarUrl: studentAvatarUrl(
+          context.studentId,
+          context.studentAvatarKey,
+          context.studentUpdatedAt,
+        ),
+      },
       assignmentId: context.assignmentId,
       scheduleSlot: {
         id: request.scheduleSlotId,
@@ -788,15 +839,33 @@ export class LessonRequestsService {
           name: subject.name,
         })),
       },
-      tutor: { id: context.tutorId, name: context.tutorName },
+      tutor: {
+        id: context.tutorId,
+        name: context.tutorName,
+        avatarUrl: userAvatarUrl(
+          context.tutorId,
+          context.tutorAvatarKey,
+          context.tutorUpdatedAt,
+        ),
+      },
       requester: {
         id: request.requesterId,
         name: row.requesterName,
+        avatarUrl: userAvatarUrl(
+          request.requesterId,
+          row.requesterAvatarKey,
+          row.requesterUpdatedAt,
+        ),
         role: request.requesterRole as 'PARENT' | 'TUTOR',
       },
       lastProposedBy: {
         id: request.lastProposedBy,
         name: row.lastProposedByName,
+        avatarUrl: userAvatarUrl(
+          request.lastProposedBy,
+          row.lastProposedByAvatarKey,
+          row.lastProposedByUpdatedAt,
+        ),
         role: lastProposedByRole,
       },
       reason: request.reason,

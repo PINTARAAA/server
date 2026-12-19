@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -59,8 +60,12 @@ export class AssignmentsService {
           assignment: studentAssignments,
           studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
           tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           gradeName: grades.name,
           levelName: educationLevels.name,
         })
@@ -132,8 +137,18 @@ export class AssignmentsService {
           registrationId: assignment.registrationId,
           studentId: row.studentId,
           studentName: row.studentName,
+          studentAvatarUrl: studentAvatarUrl(
+            row.studentId,
+            row.studentAvatarKey,
+            row.studentUpdatedAt,
+          ),
           tutorId: row.tutorId,
           tutorName: row.tutorName,
+          tutorAvatarUrl: userAvatarUrl(
+            row.tutorId,
+            row.tutorAvatarKey,
+            row.tutorUpdatedAt,
+          ),
           gradeName: row.gradeName,
           levelName: row.levelName,
           subjects: subjectsByRegistration.get(assignment.registrationId) ?? [],

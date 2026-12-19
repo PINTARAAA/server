@@ -42,6 +42,9 @@ export class TutorProfileDetailDto {
   @ApiProperty({ example: 'Tutor Baru' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 'tutor@example.com', nullable: true, type: String })
   email!: string | null;
 
@@ -85,6 +88,9 @@ export class TutorSummaryDto {
 
   @ApiProperty({ example: 'Tutor Baru' })
   name!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ example: 'tutor@example.com', nullable: true, type: String })
   email!: string | null;

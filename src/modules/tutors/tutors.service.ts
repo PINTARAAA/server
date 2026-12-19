@@ -8,6 +8,7 @@ import {
 import { and, asc, count, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../common/interfaces/paginated-result.interface.js';
+import { userAvatarUrl } from '../../common/upload/avatar.util.js';
 import { buildSearchCondition, resolveOrderBy } from '../../common/query/list-query.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
@@ -37,6 +38,8 @@ type ProfileContextRow = {
   userId: string;
   role: string;
   name: string;
+  avatarKey: string | null;
+  userUpdatedAt: Date;
   email: string | null;
   phone: string | null;
   status: 'ACTIVE' | 'SUSPENDED';
@@ -154,6 +157,8 @@ export class TutorsService {
       .select({
         userId: users.id,
         name: users.name,
+        avatarKey: users.avatarKey,
+        userUpdatedAt: users.updatedAt,
         email: users.email,
         phone: users.phone,
         status: users.status,
@@ -185,6 +190,7 @@ export class TutorsService {
       data: rows.map((row) => ({
         userId: row.userId,
         name: row.name,
+        avatarUrl: userAvatarUrl(row.userId, row.avatarKey, row.userUpdatedAt),
         email: row.email,
         phone: row.phone,
         status: row.status,
@@ -234,6 +240,8 @@ export class TutorsService {
         userId: users.id,
         role: users.role,
         name: users.name,
+        avatarKey: users.avatarKey,
+        userUpdatedAt: users.updatedAt,
         email: users.email,
         phone: users.phone,
         status: users.status,
@@ -348,6 +356,7 @@ export class TutorsService {
     return {
       userId: row.userId,
       name: row.name,
+      avatarUrl: userAvatarUrl(row.userId, row.avatarKey, row.userUpdatedAt),
       email: row.email,
       phone: row.phone,
       status: row.status,

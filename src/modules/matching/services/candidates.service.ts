@@ -1,5 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import { userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -113,6 +114,8 @@ export class CandidatesService {
       .select({
         id: users.id,
         name: users.name,
+        avatarKey: users.avatarKey,
+        updatedAt: users.updatedAt,
         latitude: tutorProfiles.latitude,
         longitude: tutorProfiles.longitude,
       })
@@ -231,6 +234,7 @@ export class CandidatesService {
         dto: {
           tutorId: tutor.id,
           name: tutor.name,
+          avatarUrl: userAvatarUrl(tutor.id, tutor.avatarKey, tutor.updatedAt),
           distanceKm: exactDistance === null ? null : roundDistance(exactDistance),
           matchedSubjects,
           isAvailableForSlot,

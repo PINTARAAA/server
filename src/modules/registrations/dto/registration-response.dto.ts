@@ -29,6 +29,9 @@ export class RegistrationParentDto {
   @ApiProperty({ example: 'Siti Aminah' })
   name!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
+
   @ApiProperty({ example: 'siti@example.com', nullable: true })
   email!: string | null;
 
@@ -45,6 +48,9 @@ export class RegistrationStudentDto {
 
   @ApiProperty({ example: 'Budi' })
   name!: string;
+
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 
   @ApiProperty({ enum: ['MALE', 'FEMALE'], example: 'MALE' })
   gender!: StudentGender;
@@ -91,6 +97,9 @@ export class RegistrationPlottedTutorDto {
 
   @ApiProperty({ example: 'Tutor Budi' })
   name!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  avatarUrl!: string | null;
 }
 
 export class RegistrationScheduleSlotDto {
@@ -142,6 +151,9 @@ export class RegistrationSummaryDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl!: string | null;
+
   @ApiProperty({ example: '3f1c0a9e-8d8e-4f0a-9a3b-2d4e6f8a1b2c' })
   gradeId!: string;
 
@@ -162,6 +174,9 @@ export class RegistrationSummaryDto {
 
   @ApiProperty({ example: 'Siti Aminah' })
   parentName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  parentAvatarUrl!: string | null;
 
   @ApiProperty({ example: '2026-01-01T00:00:00.000Z', format: 'date-time' })
   submittedAt!: string;

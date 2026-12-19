@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { DbExecutor } from '../../../common/database/db-executor.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import {
   lessonScheduleSlots,
   lessonSchedules,
@@ -31,19 +32,26 @@ export interface SlotContext {
   acceptedOfferId: string;
   tutorId: string;
   tutorName: string;
+  tutorAvatarKey: string | null;
+  tutorUpdatedAt: Date;
   tutorEmail?: string | null;
   tutorStatus: string;
   registrationStatus: string;
   studentId: string;
   studentName: string;
+  studentAvatarKey: string | null;
+  studentUpdatedAt: Date;
   studentParentId: string;
   parentName: string;
+  parentAvatarKey: string | null;
+  parentUpdatedAt: Date;
   parentEmail?: string | null;
 }
 
 export interface PartyDto {
   id: string;
   name: string;
+  avatarUrl: string | null;
   role: 'PARENT' | 'TUTOR';
 }
 
@@ -85,13 +93,19 @@ export class LessonRequestContextService {
         acceptedOfferId: lessonScheduleSlots.acceptedOfferId,
         tutorId: users.id,
         tutorName: users.name,
+        tutorAvatarKey: users.avatarKey,
+        tutorUpdatedAt: users.updatedAt,
         tutorEmail: users.email,
         tutorStatus: users.status,
         registrationStatus: studentRegistrations.status,
         studentId: students.id,
         studentName: students.name,
+        studentAvatarKey: students.avatarKey,
+        studentUpdatedAt: students.updatedAt,
         studentParentId: students.parentId,
         parentName: parentUsers.name,
+        parentAvatarKey: parentUsers.avatarKey,
+        parentUpdatedAt: parentUsers.updatedAt,
         parentEmail: parentUsers.email,
       })
       .from(lessonScheduleSlots)
@@ -160,6 +174,11 @@ export class LessonRequestContextService {
     return {
       id: context.studentParentId,
       name: context.parentName,
+      avatarUrl: userAvatarUrl(
+        context.studentParentId,
+        context.parentAvatarKey,
+        context.parentUpdatedAt,
+      ),
       role: 'PARENT',
     };
   }
@@ -168,6 +187,11 @@ export class LessonRequestContextService {
     return {
       id: context.tutorId,
       name: context.tutorName,
+      avatarUrl: userAvatarUrl(
+        context.tutorId,
+        context.tutorAvatarKey,
+        context.tutorUpdatedAt,
+      ),
       role: 'TUTOR',
     };
   }

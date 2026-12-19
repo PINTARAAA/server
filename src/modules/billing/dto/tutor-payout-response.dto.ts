@@ -20,6 +20,9 @@ export class TutorPayoutListItemDto {
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
 
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl!: string | null;
+
   @ApiProperty({ example: 4 })
   sessionCount!: number;
 

@@ -85,8 +85,10 @@ describe('LessonReportsService', () => {
         {
           studentId: 'student-1',
           studentName: 'Budi',
+          studentAvatarUrl: null,
           parentId: 'parent-1',
           parentName: 'Ibu Budi',
+          parentAvatarUrl: null,
           sessionCount: 8,
           totalAmount: 280000,
           totalInstitutionFee: 80000,
@@ -107,8 +109,10 @@ describe('LessonReportsService', () => {
         {
           studentId: 'student-1',
           studentName: 'Budi',
+          studentAvatarUrl: null,
           parentId: 'parent-1',
           parentName: 'Ibu Budi',
+          parentAvatarUrl: null,
           sessionCount: 8,
           totalAmount: 280000,
           totalInstitutionFee: 80000,
@@ -159,8 +163,10 @@ describe('LessonReportsService', () => {
       {
         studentId: 'student-1',
         studentName: 'Budi',
+        studentAvatarUrl: null,
         parentId: 'parent-1',
         parentName: 'Ibu Budi',
+        parentAvatarUrl: null,
         sessionCount: 4,
         totalAmount: 140000,
       },
@@ -203,6 +209,7 @@ describe('LessonReportsService', () => {
       {
         tutorId: 'tutor-1',
         tutorName: 'Tutor Baru',
+        tutorAvatarUrl: null,
         sessionCount: 12,
         totalTutorFee: 300000,
       },

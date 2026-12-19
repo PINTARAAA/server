@@ -7,6 +7,7 @@ import {
 import { and, asc, count, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { buildSearchCondition, resolveOrderBy } from '../../../common/query/list-query.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
@@ -131,6 +132,8 @@ export class TutorPayoutsService {
         .select({
           payout: tutorPayouts,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           sessionCount: sql<number>`(select count(*)::int from ${tutorPayoutItems} where ${tutorPayoutItems.payoutId} = ${tutorPayouts.id})`,
         })
         .from(tutorPayouts)
@@ -149,7 +152,16 @@ export class TutorPayoutsService {
     const total = Number(totalRow?.total ?? 0);
     return {
       data: rows.map((row) =>
-        this.mapListItem(row.payout, row.tutorName, Number(row.sessionCount ?? 0)),
+        this.mapListItem(
+          row.payout,
+          row.tutorName,
+          Number(row.sessionCount ?? 0),
+          userAvatarUrl(
+            row.payout.tutorId,
+            row.tutorAvatarKey,
+            row.tutorUpdatedAt,
+          ),
+        ),
       ),
       total,
       page,
@@ -217,7 +229,12 @@ export class TutorPayoutsService {
 
   private async getDetail(id: string): Promise<TutorPayoutDetailDto> {
     const [row] = await this.db
-      .select({ payout: tutorPayouts, tutorName: users.name })
+      .select({
+        payout: tutorPayouts,
+        tutorName: users.name,
+        tutorAvatarKey: users.avatarKey,
+        tutorUpdatedAt: users.updatedAt,
+      })
       .from(tutorPayouts)
       .innerJoin(users, eq(tutorPayouts.tutorId, users.id))
       .where(eq(tutorPayouts.id, id))
@@ -236,7 +253,16 @@ export class TutorPayoutsService {
         asc(tutorPayoutItems.id),
       );
 
-    const base = this.mapListItem(row.payout, row.tutorName, items.length);
+    const base = this.mapListItem(
+      row.payout,
+      row.tutorName,
+      items.length,
+      userAvatarUrl(
+        row.payout.tutorId,
+        row.tutorAvatarKey,
+        row.tutorUpdatedAt,
+      ),
+    );
     return {
       id: base.id,
       period: base.period,
@@ -244,6 +270,7 @@ export class TutorPayoutsService {
       periodEnd: base.periodEnd,
       tutorId: base.tutorId,
       tutorName: base.tutorName,
+      tutorAvatarUrl: base.tutorAvatarUrl,
       sessionCount: base.sessionCount,
       total: base.total,
       status: base.status,
@@ -263,6 +290,7 @@ export class TutorPayoutsService {
     payout: typeof tutorPayouts.$inferSelect,
     tutorName: string,
     sessionCount: number,
+    tutorAvatarUrl: string | null,
   ): TutorPayoutListItemDto {
     return {
       id: payout.id,
@@ -271,6 +299,7 @@ export class TutorPayoutsService {
       periodEnd: payout.periodEnd,
       tutorId: payout.tutorId,
       tutorName,
+      tutorAvatarUrl,
       sessionCount,
       total: payout.total,
       status: payout.status,

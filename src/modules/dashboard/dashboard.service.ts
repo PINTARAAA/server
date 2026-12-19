@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthUser } from '../../common/interfaces/auth-user.interface.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../common/upload/avatar.util.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -181,7 +182,9 @@ export class DashboardService {
           startTime: item.startTime,
           endTime: item.endTime,
           studentName: item.studentName,
+          studentAvatarUrl: item.studentAvatarUrl,
           tutorName: item.tutorName,
+          tutorAvatarUrl: item.tutorAvatarUrl,
           subjectNames: item.subjectNames,
         }));
 
@@ -230,7 +233,9 @@ export class DashboardService {
         startTime: item.startTime,
         endTime: item.endTime,
         studentName: item.studentName,
+        studentAvatarUrl: item.studentAvatarUrl,
         tutorName: item.tutorName,
+        tutorAvatarUrl: item.tutorAvatarUrl,
         subjectNames: item.subjectNames,
       }),
     );
@@ -276,8 +281,14 @@ export class DashboardService {
         dayOfWeek: lessonScheduleSlots.dayOfWeek,
         startTime: lessonScheduleSlots.startTime,
         endTime: lessonScheduleSlots.endTime,
+        studentId: students.id,
         studentName: students.name,
+        studentAvatarKey: students.avatarKey,
+        studentUpdatedAt: students.updatedAt,
+        tutorId: tutorUsers.id,
         tutorName: tutorUsers.name,
+        tutorAvatarKey: tutorUsers.avatarKey,
+        tutorUpdatedAt: tutorUsers.updatedAt,
       })
       .from(lessonScheduleSlots)
       .innerJoin(
@@ -313,6 +324,16 @@ export class DashboardService {
       endTime: row.endTime,
       studentName: row.studentName,
       tutorName: row.tutorName,
+      studentAvatarUrl: studentAvatarUrl(
+        row.studentId,
+        row.studentAvatarKey,
+        row.studentUpdatedAt,
+      ),
+      tutorAvatarUrl: userAvatarUrl(
+        row.tutorId,
+        row.tutorAvatarKey,
+        row.tutorUpdatedAt,
+      ),
     }));
     const slotIds = slots.map((slot) => slot.slotId);
 
@@ -393,8 +414,14 @@ export class DashboardService {
       this.db
         .select({
           id: studentRegistrations.id,
+          studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
+          parentId: parentUsers.id,
           parentName: parentUsers.name,
+          parentAvatarKey: parentUsers.avatarKey,
+          parentUpdatedAt: parentUsers.updatedAt,
           gradeName: grades.name,
           submittedAt: studentRegistrations.submittedAt,
         })
@@ -416,7 +443,17 @@ export class DashboardService {
       items: rows.map((row) => ({
         id: row.id,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         gradeName: row.gradeName,
         submittedAt: toIso(row.submittedAt),
         unofferedSlotCount: 0,
@@ -456,8 +493,14 @@ export class DashboardService {
       this.db
         .select({
           id: studentRegistrations.id,
+          studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
+          parentId: parentUsers.id,
           parentName: parentUsers.name,
+          parentAvatarKey: parentUsers.avatarKey,
+          parentUpdatedAt: parentUsers.updatedAt,
           gradeName: grades.name,
           submittedAt: studentRegistrations.submittedAt,
           unofferedSlotCount: unofferedSlotCountSql,
@@ -480,7 +523,17 @@ export class DashboardService {
       items: rows.map((row) => ({
         id: row.id,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         gradeName: row.gradeName,
         submittedAt: toIso(row.submittedAt),
         unofferedSlotCount: Number(row.unofferedSlotCount ?? 0),
@@ -502,8 +555,14 @@ export class DashboardService {
         .select({
           id: tutorOffers.id,
           registrationId: registrationScheduleSlots.registrationId,
+          studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
+          tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           dayOfWeek: registrationScheduleSlots.dayOfWeek,
           startTime: registrationScheduleSlots.startTime,
           endTime: registrationScheduleSlots.endTime,
@@ -535,7 +594,17 @@ export class DashboardService {
         id: row.id,
         registrationId: row.registrationId,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         tutorName: row.tutorName,
+        tutorAvatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
         dayOfWeek: Number(row.dayOfWeek),
         startTime: normalizeTime(row.startTime),
         endTime: normalizeTime(row.endTime),
@@ -561,8 +630,14 @@ export class DashboardService {
         .select({
           id: lessonRequests.id,
           type: lessonRequests.type,
+          studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
+          tutorId: tutorUsers.id,
           tutorName: tutorUsers.name,
+          tutorAvatarKey: tutorUsers.avatarKey,
+          tutorUpdatedAt: tutorUsers.updatedAt,
           dayOfWeek: lessonScheduleSlots.dayOfWeek,
           startTime: lessonScheduleSlots.startTime,
           endTime: lessonScheduleSlots.endTime,
@@ -626,7 +701,17 @@ export class DashboardService {
         id: row.id,
         type: row.type as LessonRequestType,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         tutorName: row.tutorName,
+        tutorAvatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
         dayOfWeek: Number(row.dayOfWeek),
         startTime: normalizeTime(row.startTime),
         endTime: normalizeTime(row.endTime),
@@ -652,8 +737,14 @@ export class DashboardService {
       this.db
         .select({
           id: lessonSessions.id,
+          studentId: students.id,
           studentName: students.name,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
+          tutorId: tutorUsers.id,
           tutorName: tutorUsers.name,
+          tutorAvatarKey: tutorUsers.avatarKey,
+          tutorUpdatedAt: tutorUsers.updatedAt,
           sessionDate: lessonSessions.sessionDate,
           startTime: lessonSessions.startTime,
           endTime: lessonSessions.endTime,
@@ -702,7 +793,17 @@ export class DashboardService {
       items: rows.map((row) => ({
         id: row.id,
         studentName: row.studentName,
+        studentAvatarUrl: studentAvatarUrl(
+          row.studentId,
+          row.studentAvatarKey,
+          row.studentUpdatedAt,
+        ),
         tutorName: row.tutorName,
+        tutorAvatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
         sessionDate: row.sessionDate,
         startTime: normalizeTime(row.startTime),
         endTime: normalizeTimeValue(row.endTime),
@@ -729,7 +830,10 @@ export class DashboardService {
         .select({
           id: invoices.id,
           invoiceNumber: invoices.invoiceNumber,
+          parentId: users.id,
           parentName: users.name,
+          parentAvatarKey: users.avatarKey,
+          parentUpdatedAt: users.updatedAt,
           period: invoices.period,
           total: invoices.total,
           dueDate: invoices.dueDate,
@@ -759,6 +863,11 @@ export class DashboardService {
         id: row.id,
         invoiceNumber: row.invoiceNumber,
         parentName: row.parentName,
+        parentAvatarUrl: userAvatarUrl(
+          row.parentId,
+          row.parentAvatarKey,
+          row.parentUpdatedAt,
+        ),
         period: row.period,
         total: Number(row.total),
         dueDate: row.dueDate,
@@ -780,7 +889,10 @@ export class DashboardService {
       this.db
         .select({
           id: tutorPayouts.id,
+          tutorId: users.id,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           period: tutorPayouts.period,
           total: tutorPayouts.total,
           issuedAt: tutorPayouts.issuedAt,
@@ -807,6 +919,11 @@ export class DashboardService {
       items: rows.map((row) => ({
         id: row.id,
         tutorName: row.tutorName,
+        tutorAvatarUrl: userAvatarUrl(
+          row.tutorId,
+          row.tutorAvatarKey,
+          row.tutorUpdatedAt,
+        ),
         period: row.period,
         total: Number(row.total),
         issuedAt: toIso(row.issuedAt),

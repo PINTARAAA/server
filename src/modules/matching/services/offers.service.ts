@@ -10,6 +10,7 @@ import { and, asc, count, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import { buildSearchCondition } from '../../../common/query/list-query.js';
+import { studentAvatarUrl, userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
@@ -105,7 +106,12 @@ export class OffersService {
           offer: tutorOffers,
           registrationId: registrationScheduleSlots.registrationId,
           studentName: students.name,
+          studentId: students.id,
+          studentAvatarKey: students.avatarKey,
+          studentUpdatedAt: students.updatedAt,
           tutorName: users.name,
+          tutorAvatarKey: users.avatarKey,
+          tutorUpdatedAt: users.updatedAt,
           assignmentId: lessonSchedules.assignmentId,
           scheduleSlotId: lessonScheduleSlots.id,
         })
@@ -154,7 +160,17 @@ export class OffersService {
         this.mapSummary(row.offer, {
           registrationId: row.registrationId,
           studentName: row.studentName,
+          studentAvatarUrl: studentAvatarUrl(
+            row.studentId,
+            row.studentAvatarKey,
+            row.studentUpdatedAt,
+          ),
           tutorName: row.tutorName,
+          tutorAvatarUrl: userAvatarUrl(
+            row.offer.tutorId,
+            row.tutorAvatarKey,
+            row.tutorUpdatedAt,
+          ),
           assignmentId: row.assignmentId ?? null,
           scheduleSlotId: row.scheduleSlotId ?? null,
         }),
@@ -670,7 +686,9 @@ export class OffersService {
     context: {
       registrationId: string;
       studentName: string;
+      studentAvatarUrl: string | null;
       tutorName: string;
+      tutorAvatarUrl: string | null;
       assignmentId: string | null;
       scheduleSlotId: string | null;
     },
@@ -681,7 +699,9 @@ export class OffersService {
       registrationSlotId: offer.registrationSlotId,
       tutorId: offer.tutorId,
       studentName: context.studentName,
+      studentAvatarUrl: context.studentAvatarUrl,
       tutorName: context.tutorName,
+      tutorAvatarUrl: context.tutorAvatarUrl,
       assignmentId: context.assignmentId,
       scheduleSlotId: context.scheduleSlotId,
       status: offer.status as OfferStatus,
@@ -773,7 +793,13 @@ export class OffersService {
       registrationSlotId: offer.registrationSlotId,
       tutorId: offer.tutorId,
       studentName: student.name,
+      studentAvatarUrl: studentAvatarUrl(
+        student.id,
+        student.avatarKey,
+        student.updatedAt,
+      ),
       tutorName: tutor.name,
+      tutorAvatarUrl: userAvatarUrl(tutor.id, tutor.avatarKey, tutor.updatedAt),
       assignmentId: assignment?.assignmentId ?? null,
       scheduleSlotId: assignment?.scheduleSlotId ?? null,
       status: offer.status as OfferStatus,
@@ -784,12 +810,18 @@ export class OffersService {
       student: {
         id: student.id,
         name: student.name,
+        avatarUrl: studentAvatarUrl(
+          student.id,
+          student.avatarKey,
+          student.updatedAt,
+        ),
         gradeName: grade.name,
         levelName: level.name,
       },
       parent: {
         id: parent.id,
         name: parent.name,
+        avatarUrl: userAvatarUrl(parent.id, parent.avatarKey, parent.updatedAt),
         email: parent.email ?? null,
         phone: parent.phone ?? null,
       },

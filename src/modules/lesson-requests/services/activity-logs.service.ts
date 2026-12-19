@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, count, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import type { DbExecutor } from '../../../common/database/db-executor.js';
 import type { AuthUser } from '../../../common/interfaces/auth-user.interface.js';
+import { userAvatarUrl } from '../../../common/upload/avatar.util.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
@@ -184,6 +185,11 @@ export class ActivityLogsService {
           ? {
               id: actor.id,
               name: actor.name,
+              avatarUrl: userAvatarUrl(
+                actor.id,
+                actor.avatarKey,
+                actor.updatedAt,
+              ),
               role: actor.role as 'ADMIN' | 'TUTOR' | 'PARENT',
             }
           : null,

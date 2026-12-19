@@ -71,8 +71,14 @@ export class RegistrationTaskDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Siti Aminah' })
   parentName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  parentAvatarUrl?: string | null;
 
   @ApiProperty({ example: 'Kelas 7' })
   gradeName!: string;
@@ -94,8 +100,14 @@ export class OfferTaskDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ example: 3 })
   dayOfWeek!: number;
@@ -123,8 +135,14 @@ export class RequestTaskDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ example: 3 })
   dayOfWeek!: number;
@@ -162,8 +180,14 @@ export class UnrecordedSessionTaskDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ type: [String], example: ['Matematika'] })
   subjectNames!: string[];
@@ -176,8 +200,14 @@ export class SessionTaskDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ example: '2026-12-18', format: 'date' })
   sessionDate!: string;
@@ -235,8 +265,14 @@ export class TodaySessionItemDto {
   @ApiProperty({ example: 'Budi' })
   studentName!: string;
 
+  @ApiProperty({ example: '/students/3f1c0a9e/avatar?v=1', nullable: true })
+  studentAvatarUrl?: string | null;
+
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ type: [String], example: ['Matematika'] })
   subjectNames!: string[];
@@ -251,6 +287,9 @@ export class InvoiceTaskDto {
 
   @ApiProperty({ example: 'Siti Aminah' })
   parentName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  parentAvatarUrl?: string | null;
 
   @ApiProperty({ example: '2026-12' })
   period!: string;
@@ -268,6 +307,9 @@ export class PayoutTaskDto {
 
   @ApiProperty({ example: 'Tutor Baru' })
   tutorName!: string;
+
+  @ApiProperty({ example: '/users/3f1c0a9e/avatar?v=1', nullable: true })
+  tutorAvatarUrl?: string | null;
 
   @ApiProperty({ example: '2026-12' })
   period!: string;
