@@ -4,11 +4,19 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { executePaginatedList } from '../../../common/query/list-query.js';
+import {
+  CACHE_SERVICE,
+  CACHE_TTL_SECONDS,
+  MASTER_DATA_CACHE_NAMESPACE,
+  hashCacheKey,
+  type CacheService,
+} from '../../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -30,9 +38,23 @@ export class SubjectsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly referencesService: MasterDataReferencesService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   async findAll(query: ListSubjectsQueryDto): Promise<PaginatedResult<SubjectResponse>> {
+    const loader = () => this.loadAll(query);
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `subjects:list:${hashCacheKey(query)}`,
+      CACHE_TTL_SECONDS.masterData,
+      loader,
+    );
+  }
+
+  private async loadAll(query: ListSubjectsQueryDto): Promise<PaginatedResult<SubjectResponse>> {
     const conditions: SQL[] = [];
     if (query.isActive !== undefined) {
       conditions.push(eq(subjects.isActive, query.isActive));
@@ -77,13 +99,24 @@ export class SubjectsService {
   }
 
   async findOne(id: string): Promise<SubjectResponse> {
-    const [subject] = await this.db.select().from(subjects).where(eq(subjects.id, id)).limit(1);
-    if (!subject) {
-      throw new NotFoundException('Mata pelajaran tidak ditemukan');
-    }
+    const loader = async () => {
+      const [subject] = await this.db.select().from(subjects).where(eq(subjects.id, id)).limit(1);
+      if (!subject) {
+        throw new NotFoundException('Mata pelajaran tidak ditemukan');
+      }
 
-    const [enriched] = await this.attachLevels([subject]);
-    return enriched!;
+      const [enriched] = await this.attachLevels([subject]);
+      return enriched!;
+    };
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `subjects:detail:${id}`,
+      CACHE_TTL_SECONDS.masterData,
+      loader,
+    );
   }
 
   async create(dto: CreateSubjectDto): Promise<SubjectResponse> {
@@ -122,6 +155,7 @@ export class SubjectsService {
       throw error;
     }
 
+    await this.invalidateCache();
     return this.findOne(subjectId);
   }
 
@@ -189,7 +223,12 @@ export class SubjectsService {
       await tx.update(subjects).set(updates).where(eq(subjects.id, id));
     });
 
+    await this.invalidateCache();
     return this.findOne(id);
+  }
+
+  private async invalidateCache(): Promise<void> {
+    await this.cache?.invalidateNamespace(MASTER_DATA_CACHE_NAMESPACE);
   }
 
   private async ensureLevelsExist(

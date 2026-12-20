@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import { users } from '../../infrastructure/database/schema/index.js';
+import type { CacheService } from '../../infrastructure/cache/index.js';
 import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { UsersService } from './users.service.js';
 
@@ -63,12 +64,18 @@ describe('UsersService admin account editing', () => {
     const { update, calls } = buildUpdateMock([
       { ...baseUser, name: 'Nama Baru' },
     ]);
-    const service = new UsersService({ select, update } as unknown as DrizzleDB);
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const service = new UsersService(
+      { select, update } as unknown as DrizzleDB,
+      undefined,
+      { invalidateNamespace } as unknown as CacheService,
+    );
 
     const result = await service.update('user-1', { name: 'Nama Baru' });
 
     expect(result.name).toBe('Nama Baru');
     expect(calls[0]?.values).not.toHaveProperty('tokenVersion');
+    expect(invalidateNamespace).not.toHaveBeenCalled();
   });
 
   it('increments tokenVersion when email changes', async () => {
@@ -76,12 +83,18 @@ describe('UsersService admin account editing', () => {
     const { update, calls } = buildUpdateMock([
       { ...baseUser, email: 'baru@example.com' },
     ]);
-    const service = new UsersService({ select, update } as unknown as DrizzleDB);
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const service = new UsersService(
+      { select, update } as unknown as DrizzleDB,
+      undefined,
+      { invalidateNamespace } as unknown as CacheService,
+    );
 
     await service.update('user-1', { email: 'baru@example.com' });
 
     expect(calls[0]?.values).toHaveProperty('tokenVersion');
     expect(calls[0]?.values.email).toBe('baru@example.com');
+    expect(invalidateNamespace).toHaveBeenCalledWith('auth:user:user-1');
   });
 
   it('rejects duplicate email owned by another account', async () => {

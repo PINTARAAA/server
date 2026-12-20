@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { isValidDateOnly } from '../../common/validators/is-date-only.validator.js';
+import type { CacheService } from '../../infrastructure/cache/index.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import { EducationLevelsService } from './services/education-levels.service.js';
 import { EducationLevelTariffsService } from './services/education-level-tariffs.service.js';
@@ -67,7 +68,12 @@ describe('EducationLevelsService', () => {
     const db = {
       transaction: vi.fn(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx)),
     };
-    const service = new EducationLevelsService(db as unknown as DrizzleDB);
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const service = new EducationLevelsService(
+      db as unknown as DrizzleDB,
+      undefined,
+      { invalidateNamespace } as unknown as CacheService,
+    );
 
     await expect(service.create({ code: 'SD', name: 'Sekolah Dasar' })).resolves.toEqual({
       ...created,
@@ -76,6 +82,8 @@ describe('EducationLevelsService', () => {
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({ sortOrder: 5 }),
     );
+    expect(invalidateNamespace).toHaveBeenCalledWith('master-data');
+    expect(invalidateNamespace).toHaveBeenCalledWith('public');
   });
 
   it('stores a normalized description when creating a level', async () => {
@@ -417,5 +425,33 @@ describe('SubjectsService', () => {
       ConflictException,
     );
     expect(tx.delete).not.toHaveBeenCalled();
+  });
+
+  it('uses cached subject detail without querying the database', async () => {
+    const cached = {
+      id: 'subject-1',
+      code: 'MAT',
+      name: 'Matematika',
+      isActive: true,
+      levelIds: ['level-1'],
+      levels: [{ id: 'level-1', code: 'SD', name: 'SD' }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const getOrSet = vi.fn(async () => cached);
+    const references = {} as unknown as MasterDataReferencesService;
+    const service = new SubjectsService(
+      {} as DrizzleDB,
+      references,
+      { getOrSet } as unknown as CacheService,
+    );
+
+    await expect(service.findOne('subject-1')).resolves.toEqual(cached);
+    expect(getOrSet).toHaveBeenCalledWith(
+      'master-data',
+      'subjects:detail:subject-1',
+      3_600,
+      expect.any(Function),
+    );
   });
 });

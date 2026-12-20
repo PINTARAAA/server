@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Readable } from 'node:stream';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
+import type { CacheService } from '../../infrastructure/cache/index.js';
 import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { PublicService } from './public.service.js';
 
@@ -33,6 +34,7 @@ function buildService(config: {
   selectResults: unknown[][];
   distinctResults?: unknown[][];
   storage?: Partial<StorageService>;
+  cache?: Partial<CacheService>;
 }) {
   const selectChains = config.selectResults.map((result) =>
     createQueryChain(result),
@@ -71,6 +73,7 @@ function buildService(config: {
   const service = new PublicService(
     { select, selectDistinctOn } as unknown as DrizzleDB,
     storage,
+    config.cache as CacheService | undefined,
   );
 
   return { service, select, selectDistinctOn, storage };
@@ -282,5 +285,32 @@ describe('PublicService', () => {
     await expect(service.getTutorAvatar('tutor-1')).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it('returns cached landing data without querying the database', async () => {
+    const cached = {
+      brand: { name: 'Cached', contact: { whatsappUrl: 'https://wa.me/1' } },
+      stats: { students: 1, tutors: 1, rating: null, ratingCount: 0 },
+      services: [],
+      tutors: [],
+    };
+    const getOrSet = vi.fn(async () => cached);
+    const { service, select, selectDistinctOn } = buildService({
+      selectResults: [],
+      cache: { getOrSet } as unknown as Partial<CacheService>,
+    });
+
+    const result = await service.getLanding();
+
+    expect(getOrSet).toHaveBeenCalledWith(
+      'public',
+      'landing',
+      300,
+      expect.any(Function),
+    );
+    expect(select).not.toHaveBeenCalled();
+    expect(selectDistinctOn).not.toHaveBeenCalled();
+    expect(result).toMatchObject(cached);
+    expect(result.generatedAt).toEqual(expect.any(String));
   });
 });

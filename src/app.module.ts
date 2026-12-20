@@ -7,6 +7,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
+import { RedisCacheModule } from './infrastructure/cache/index.js';
 import { DatabaseModule } from './infrastructure/database/index.js';
 import { MailModule } from './infrastructure/mail/mail.module.js';
 import { WhatsAppModule } from './infrastructure/whatsapp/whatsapp.module.js';
@@ -29,6 +30,7 @@ import { UsersModule } from './modules/users/users.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    RedisCacheModule,
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     DatabaseModule,

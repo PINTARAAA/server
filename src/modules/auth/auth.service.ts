@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -13,6 +13,11 @@ import {
   detectImageMimeType,
   extensionForImageMimeType,
 } from '../../common/upload/image-upload.util.js';
+import {
+  CACHE_SERVICE,
+  authCacheNamespace,
+  type CacheService,
+} from '../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -55,6 +60,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly mailService: MailService,
     @Inject(STORAGE) private readonly storage: StorageService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   getRefreshCookieOptions(): CookieOptions {
@@ -157,6 +163,7 @@ export class AuthService {
 
     if (session.revokedAt) {
       await this.revokeFamily(session.familyId);
+      await this.invalidateAuthCache(session.userId);
       throw new UnauthorizedException();
     }
 
@@ -210,10 +217,16 @@ export class AuthService {
       return;
     }
     const tokenHash = hashToken(refreshToken);
-    await this.db
+    const revoked = await this.db
       .update(sessions)
       .set({ revokedAt: new Date() })
-      .where(and(eq(sessions.tokenHash, tokenHash), isNull(sessions.revokedAt)));
+      .where(and(eq(sessions.tokenHash, tokenHash), isNull(sessions.revokedAt)))
+      .returning({ userId: sessions.userId });
+
+    const userIds = new Set(revoked.map((row) => row.userId));
+    await Promise.all(
+      [...userIds].map((userId) => this.invalidateAuthCache(userId)),
+    );
   }
 
   async getMe(userId: string): Promise<PublicUser> {
@@ -363,6 +376,8 @@ export class AuthService {
         );
     });
 
+    await this.invalidateAuthCache(userId);
+
     return { message: 'Password berhasil diperbarui' };
   }
 
@@ -449,6 +464,8 @@ export class AuthService {
         .where(and(eq(passwordResetTokens.userId, resetToken.userId), isNull(passwordResetTokens.usedAt)));
     });
 
+    await this.invalidateAuthCache(resetToken.userId);
+
     return { message: 'Password berhasil diperbarui. Silakan login kembali.' };
   }
 
@@ -519,6 +536,10 @@ export class AuthService {
     if (existing) {
       throw new BadRequestException('Email atau nomor telepon sudah terdaftar');
     }
+  }
+
+  private async invalidateAuthCache(userId: string): Promise<void> {
+    await this.cache?.invalidateNamespace(authCacheNamespace(userId));
   }
 
   private async revokeFamily(familyId: string): Promise<void> {

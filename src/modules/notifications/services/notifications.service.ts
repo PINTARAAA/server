@@ -1,5 +1,12 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import {
+  CACHE_SERVICE,
+  CACHE_TTL_SECONDS,
+  NOTIFICATIONS_UNREAD_CACHE_KEY,
+  notificationsUnreadNamespace,
+  type CacheService,
+} from '../../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -56,6 +63,7 @@ export class NotificationsService {
     private readonly mailService: MailService,
     private readonly whatsappService: WhatsAppService,
     private readonly mailJobStatusService: MailJobStatusService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   async notify(input: NotifyInput): Promise<NotifyResult> {
@@ -99,6 +107,11 @@ export class NotificationsService {
         });
 
       if (inserted.length > 0) {
+        await Promise.all(
+          [...new Set(inserted.map((row) => row.recipientId))].map((userId) =>
+            this.invalidateUnreadCache(userId),
+          ),
+        );
         const insertedByRecipient = new Map(
           inserted.map((row) => [row.recipientId, row]),
         );
@@ -219,16 +232,27 @@ export class NotificationsService {
   }
 
   async unreadCount(userId: string): Promise<number> {
-    const [row] = await this.db
-      .select({ value: count() })
-      .from(notifications)
-      .where(
-        and(
-          eq(notifications.recipientId, userId),
-          isNull(notifications.readAt),
-        ),
-      );
-    return Number(row?.value ?? 0);
+    const loader = async () => {
+      const [row] = await this.db
+        .select({ value: count() })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.recipientId, userId),
+            isNull(notifications.readAt),
+          ),
+        );
+      return Number(row?.value ?? 0);
+    };
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      notificationsUnreadNamespace(userId),
+      NOTIFICATIONS_UNREAD_CACHE_KEY,
+      CACHE_TTL_SECONDS.notificationsUnread,
+      loader,
+    );
   }
 
   async markRead(userId: string, id: string): Promise<NotificationDto> {
@@ -253,6 +277,7 @@ export class NotificationsService {
         and(eq(notifications.id, id), eq(notifications.recipientId, userId)),
       )
       .returning();
+    await this.invalidateUnreadCache(userId);
     return this.mapRow(updated ?? existing);
   }
 
@@ -267,7 +292,14 @@ export class NotificationsService {
         ),
       )
       .returning({ id: notifications.id });
+    if (rows.length > 0) {
+      await this.invalidateUnreadCache(userId);
+    }
     return rows.length;
+  }
+
+  private async invalidateUnreadCache(userId: string): Promise<void> {
+    await this.cache?.invalidateNamespace(notificationsUnreadNamespace(userId));
   }
 
   private mapRow(row: typeof notifications.$inferSelect): NotificationDto {

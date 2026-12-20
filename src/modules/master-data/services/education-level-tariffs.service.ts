@@ -4,11 +4,20 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, desc, eq, lte } from 'drizzle-orm';
 import { isPgErrorCode } from '../../../common/database/pg-error.js';
 import type { PaginatedResult } from '../../../common/interfaces/paginated-result.interface.js';
 import { executePaginatedList } from '../../../common/query/list-query.js';
+import {
+  CACHE_SERVICE,
+  CACHE_TTL_SECONDS,
+  MASTER_DATA_CACHE_NAMESPACE,
+  PUBLIC_CACHE_NAMESPACE,
+  hashCacheKey,
+  type CacheService,
+} from '../../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import { educationLevelTariffs } from '../../../infrastructure/database/schema/index.js';
@@ -36,31 +45,43 @@ export class EducationLevelTariffsService {
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly educationLevelsService: EducationLevelsService,
     private readonly referencesService: MasterDataReferencesService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   async findAll(
     levelId: string,
     query: PaginationQueryDto,
   ): Promise<PaginatedResult<TariffResponse>> {
-    await this.educationLevelsService.ensureLevelExists(levelId);
+    const loader = async () => {
+      await this.educationLevelsService.ensureLevelExists(levelId);
 
-    const result = await executePaginatedList<TariffRow>({
-      db: this.db,
-      table: educationLevelTariffs,
-      where: eq(educationLevelTariffs.levelId, levelId),
-      query,
-      options: {
-        sort: {
-          allowed: { effectiveFrom: educationLevelTariffs.effectiveFrom },
-          default: { column: educationLevelTariffs.effectiveFrom, direction: 'desc' },
+      const result = await executePaginatedList<TariffRow>({
+        db: this.db,
+        table: educationLevelTariffs,
+        where: eq(educationLevelTariffs.levelId, levelId),
+        query,
+        options: {
+          sort: {
+            allowed: { effectiveFrom: educationLevelTariffs.effectiveFrom },
+            default: { column: educationLevelTariffs.effectiveFrom, direction: 'desc' },
+          },
         },
-      },
-    });
+      });
 
-    return {
-      ...result,
-      data: result.data.map(toTariffResponse),
+      return {
+        ...result,
+        data: result.data.map(toTariffResponse),
+      };
     };
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `tariffs:list:${levelId}:${hashCacheKey(query)}`,
+      CACHE_TTL_SECONDS.masterDataTariff,
+      loader,
+    );
   }
 
   async create(levelId: string, dto: CreateEducationLevelTariffDto): Promise<TariffResponse> {
@@ -82,6 +103,7 @@ export class EducationLevelTariffsService {
       if (!created) {
         throw new BadRequestException('Gagal membuat tarif');
       }
+      await this.invalidateCaches();
       return toTariffResponse(created);
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
@@ -95,24 +117,35 @@ export class EducationLevelTariffsService {
   }
 
   async findEffective(levelId: string, date: string): Promise<TariffResponse> {
-    await this.educationLevelsService.ensureLevelExists(levelId);
+    const loader = async () => {
+      await this.educationLevelsService.ensureLevelExists(levelId);
 
-    const [tariff] = await this.db
-      .select()
-      .from(educationLevelTariffs)
-      .where(
-        and(
-          eq(educationLevelTariffs.levelId, levelId),
-          lte(educationLevelTariffs.effectiveFrom, date),
-        ),
-      )
-      .orderBy(desc(educationLevelTariffs.effectiveFrom))
-      .limit(1);
+      const [tariff] = await this.db
+        .select()
+        .from(educationLevelTariffs)
+        .where(
+          and(
+            eq(educationLevelTariffs.levelId, levelId),
+            lte(educationLevelTariffs.effectiveFrom, date),
+          ),
+        )
+        .orderBy(desc(educationLevelTariffs.effectiveFrom))
+        .limit(1);
 
-    if (!tariff) {
-      throw new NotFoundException('Tarif untuk tanggal tersebut tidak ditemukan');
+      if (!tariff) {
+        throw new NotFoundException('Tarif untuk tanggal tersebut tidak ditemukan');
+      }
+      return toTariffResponse(tariff);
+    };
+    if (!this.cache) {
+      return loader();
     }
-    return toTariffResponse(tariff);
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `tariffs:effective:${levelId}:${date}`,
+      CACHE_TTL_SECONDS.masterDataTariff,
+      loader,
+    );
   }
 
   async update(id: string, dto: UpdateEducationLevelTariffDto): Promise<TariffResponse> {
@@ -150,6 +183,7 @@ export class EducationLevelTariffsService {
       if (!updated) {
         throw new NotFoundException('Tarif tidak ditemukan');
       }
+      await this.invalidateCaches();
       return toTariffResponse(updated);
     } catch (error) {
       if (isPgErrorCode(error, '23514')) {
@@ -157,6 +191,16 @@ export class EducationLevelTariffsService {
       }
       throw error;
     }
+  }
+
+  private async invalidateCaches(): Promise<void> {
+    if (!this.cache) {
+      return;
+    }
+    await Promise.all([
+      this.cache.invalidateNamespace(MASTER_DATA_CACHE_NAMESPACE),
+      this.cache.invalidateNamespace(PUBLIC_CACHE_NAMESPACE),
+    ]);
   }
 
   private validateFee(pricePerSession: number, tutorFee: number): void {

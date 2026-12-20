@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import type { CacheService } from '../../../infrastructure/cache/index.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import { NotificationsService } from './notifications.service.js';
 
@@ -31,6 +32,7 @@ function build(options: {
   insertResult?: unknown;
   selectResults?: unknown[];
   updateResults?: unknown[];
+  cache?: Partial<CacheService>;
 } = {}) {
   const insertChain = createChain(options.insertResult ?? []);
   const selectChains = (options.selectResults ?? []).map((result) => createChain(result));
@@ -63,6 +65,7 @@ function build(options: {
     mailService as never,
     whatsappService as never,
     mailJobStatusService as never,
+    options.cache as CacheService | undefined,
   );
   return {
     service,
@@ -444,5 +447,79 @@ describe('NotificationsService', () => {
     const { service } = build({ updateResults: [[{ id: 'a' }, { id: 'b' }]] });
 
     await expect(service.markAllRead('user-1')).resolves.toBe(2);
+  });
+
+  it('invalidates unread count caches for recipients with new notifications', async () => {
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const { service } = build({
+      insertResult: [
+        { id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' },
+        { id: 'notif-2', recipientId: 'user-2', dedupeKey: 'key-2' },
+      ],
+      cache: { invalidateNamespace } as unknown as Partial<CacheService>,
+    });
+
+    await service.notify({
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      recipients: [
+        { userId: 'user-1', name: 'Tutor A' },
+        { userId: 'user-2', name: 'Tutor B' },
+      ],
+      dedupeKey: (userId) => `key-${userId}`,
+    });
+
+    expect(invalidateNamespace).toHaveBeenCalledTimes(2);
+    expect(invalidateNamespace).toHaveBeenCalledWith('notifications:unread:user-1');
+    expect(invalidateNamespace).toHaveBeenCalledWith('notifications:unread:user-2');
+  });
+
+  it('serves unread count from cache when available', async () => {
+    const getOrSet = vi.fn(async () => 4);
+    const { service, db } = build({
+      cache: { getOrSet } as unknown as Partial<CacheService>,
+    });
+
+    await expect(service.unreadCount('user-1')).resolves.toBe(4);
+
+    expect(getOrSet).toHaveBeenCalledWith(
+      'notifications:unread:user-1',
+      'count',
+      300,
+      expect.any(Function),
+    );
+    expect(db.select).not.toHaveBeenCalled();
+  });
+
+  it('invalidates the unread count cache after marking notifications read', async () => {
+    const row = {
+      id: 'notif-1',
+      recipientId: 'user-1',
+      type: 'TUTOR_OFFER',
+      title: 'Judul',
+      body: 'Isi',
+      linkPath: null,
+      entityType: 'TUTOR_OFFER',
+      entityId: 'offer-1',
+      dedupeKey: 'key-1',
+      payload: {},
+      readAt: null,
+      emailSentAt: null,
+      emailError: null,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const { service } = build({
+      selectResults: [[row]],
+      updateResults: [[{ ...row, readAt: new Date('2026-01-02T00:00:00.000Z') }]],
+      cache: { invalidateNamespace } as unknown as Partial<CacheService>,
+    });
+
+    await service.markRead('user-1', 'notif-1');
+
+    expect(invalidateNamespace).toHaveBeenCalledWith('notifications:unread:user-1');
   });
 });

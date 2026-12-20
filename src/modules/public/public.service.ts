@@ -1,7 +1,14 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Readable } from 'node:stream';
 import { BRAND_NAME, CONTACT } from '../../common/brand.js';
+import {
+  CACHE_SERVICE,
+  CACHE_TTL_SECONDS,
+  PUBLIC_CACHE_NAMESPACE,
+  PUBLIC_LANDING_CACHE_KEY,
+  type CacheService,
+} from '../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -54,9 +61,26 @@ export class PublicService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage: StorageService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   async getLanding(): Promise<PublicLandingResponseDto> {
+    const data = this.cache
+      ? await this.cache.getOrSet(
+          PUBLIC_CACHE_NAMESPACE,
+          PUBLIC_LANDING_CACHE_KEY,
+          CACHE_TTL_SECONDS.publicLanding,
+          () => this.loadLandingData(),
+        )
+      : await this.loadLandingData();
+
+    return {
+      ...data,
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  private async loadLandingData(): Promise<Omit<PublicLandingResponseDto, 'generatedAt'>> {
     const [stats, services, tutors] = await Promise.all([
       this.loadStats(),
       this.loadServices(),
@@ -71,7 +95,6 @@ export class PublicService {
       stats,
       services,
       tutors,
-      generatedAt: new Date().toISOString(),
     };
   }
 

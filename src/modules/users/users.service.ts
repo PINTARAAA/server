@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Readable } from 'node:stream';
 import * as argon2 from 'argon2';
@@ -18,6 +19,11 @@ import {
 } from '../../common/upload/avatar.util.js';
 import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
 import { executePaginatedList } from '../../common/query/list-query.js';
+import {
+  CACHE_SERVICE,
+  authCacheNamespace,
+  type CacheService,
+} from '../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../infrastructure/database/database.provider.js';
 import {
@@ -36,6 +42,7 @@ export class UsersService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage?: StorageService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   async create(dto: CreateUserDto): Promise<PublicUser> {
@@ -214,6 +221,9 @@ export class UsersService {
       if (!updated) {
         throw new NotFoundException('Akun tidak ditemukan');
       }
+      if (identityChanged) {
+        await this.invalidateAuthCache(id);
+      }
       return toPublicUser(updated);
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {
@@ -291,8 +301,8 @@ export class UsersService {
     }
 
     const now = new Date();
-    return this.db.transaction(async (tx) => {
-      const [updated] = await tx
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
         .update(users)
         .set({
           status,
@@ -309,11 +319,14 @@ export class UsersService {
           .where(and(eq(sessions.userId, id), isNull(sessions.revokedAt)));
       }
 
-      if (!updated) {
+      if (!row) {
         throw new NotFoundException('Akun tidak ditemukan');
       }
-      return toPublicUser(updated);
+      return row;
     });
+
+    await this.invalidateAuthCache(id);
+    return toPublicUser(updated);
   }
 
   async resetPassword(id: string, newPassword: string): Promise<{ message: string }> {
@@ -341,6 +354,11 @@ export class UsersService {
         .where(and(eq(sessions.userId, id), isNull(sessions.revokedAt)));
     });
 
+    await this.invalidateAuthCache(id);
     return { message: 'Password akun berhasil direset' };
+  }
+
+  private async invalidateAuthCache(userId: string): Promise<void> {
+    await this.cache?.invalidateNamespace(authCacheNamespace(userId));
   }
 }

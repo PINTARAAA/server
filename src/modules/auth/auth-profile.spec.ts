@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
+import type { CacheService } from '../../infrastructure/cache/index.js';
 import type { MailService } from '../../infrastructure/mail/mail.service.js';
 import type { StorageService } from '../../infrastructure/storage/storage.interface.js';
 import { sessions, users } from '../../infrastructure/database/schema/index.js';
@@ -35,6 +36,7 @@ function createUser(overrides: Record<string, unknown> = {}) {
 function createHarness(overrides: {
   user?: ReturnType<typeof createUser>;
   updateResult?: unknown[];
+  cache?: CacheService;
 } = {}) {
   const user = overrides.user ?? createUser();
   const selectLimit = vi.fn().mockResolvedValue([user]);
@@ -67,6 +69,7 @@ function createHarness(overrides: {
     config,
     mail,
     storageMock as unknown as StorageService,
+    overrides.cache,
   );
 
   return {
@@ -172,7 +175,10 @@ describe('AuthService profile', () => {
   });
 
   it('revokes other sessions while keeping the current family', async () => {
-    const { service, transaction, txUpdate, txSet, txUpdateWhere } = createHarness();
+    const invalidateNamespace = vi.fn(async () => undefined);
+    const { service, transaction, txUpdate, txSet, txUpdateWhere } = createHarness({
+      cache: { invalidateNamespace } as unknown as CacheService,
+    });
 
     const result = await service.changePassword('user-1', 'family-current', {
       currentPassword: 'old-password',
@@ -180,6 +186,7 @@ describe('AuthService profile', () => {
     });
 
     expect(result.message).toContain('Password');
+    expect(invalidateNamespace).toHaveBeenCalledWith('auth:user:user-1');
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(txUpdate).toHaveBeenCalledWith(users);
     expect(txUpdate).toHaveBeenCalledWith(sessions);

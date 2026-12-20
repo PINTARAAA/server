@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, max, sql, type SQL } from 'drizzle-orm';
@@ -12,6 +13,14 @@ import {
   detectImageMimeType,
   extensionForImageMimeType,
 } from '../../../common/upload/image-upload.util.js';
+import {
+  CACHE_SERVICE,
+  CACHE_TTL_SECONDS,
+  MASTER_DATA_CACHE_NAMESPACE,
+  PUBLIC_CACHE_NAMESPACE,
+  hashCacheKey,
+  type CacheService,
+} from '../../../infrastructure/cache/index.js';
 import { DRIZZLE } from '../../../infrastructure/database/database.constants.js';
 import type { DrizzleDB } from '../../../infrastructure/database/database.provider.js';
 import {
@@ -62,6 +71,7 @@ export class EducationLevelsService {
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     @Inject(STORAGE) private readonly storage?: StorageService,
+    @Optional() @Inject(CACHE_SERVICE) private readonly cache?: CacheService,
   ) {}
 
   private toPublic(row: EducationLevel): EducationLevelPublic {
@@ -77,6 +87,19 @@ export class EducationLevelsService {
   }
 
   async findAll(query: ListEducationLevelsQueryDto): Promise<EducationLevelWithGrades[]> {
+    const loader = () => this.loadAll(query);
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `levels:list:${hashCacheKey(query)}`,
+      CACHE_TTL_SECONDS.masterData,
+      loader,
+    );
+  }
+
+  private async loadAll(query: ListEducationLevelsQueryDto): Promise<EducationLevelWithGrades[]> {
     const conditions: SQL[] = [];
     if (query.isActive !== undefined) {
       conditions.push(eq(educationLevels.isActive, query.isActive));
@@ -182,6 +205,7 @@ export class EducationLevelsService {
         }
         return created;
       });
+      await this.invalidateCaches();
       return this.toPublic(created);
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
@@ -210,6 +234,7 @@ export class EducationLevelsService {
       if (!updated) {
         throw new NotFoundException('Jenjang tidak ditemukan');
       }
+      await this.invalidateCaches();
       return this.toPublic(updated);
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
@@ -222,7 +247,7 @@ export class EducationLevelsService {
   async reorderLevels(dto: ReorderDto): Promise<EducationLevelPublic[]> {
     this.ensureValidReorderIds(dto.ids, 'jenjang');
 
-    return this.db.transaction(async (tx) => {
+    const reordered = await this.db.transaction(async (tx) => {
       const existing = await tx
         .select({ id: educationLevels.id })
         .from(educationLevels)
@@ -247,6 +272,9 @@ export class EducationLevelsService {
 
       return rows.map((row) => this.toPublic(row));
     });
+
+    await this.invalidateCaches();
+    return reordered;
   }
 
   async uploadThumbnail(
@@ -300,6 +328,7 @@ export class EducationLevelsService {
       await this.storage.delete(level.thumbnailKey).catch(() => undefined);
     }
 
+    await this.invalidateCaches();
     return this.toPublic(updated);
   }
 
@@ -330,22 +359,34 @@ export class EducationLevelsService {
       await this.storage.delete(level.thumbnailKey).catch(() => undefined);
     }
 
+    await this.invalidateCaches();
     return this.toPublic(updated);
   }
 
   async findGrades(levelId: string): Promise<Grade[]> {
-    await this.ensureLevelExists(levelId);
+    const loader = async () => {
+      await this.ensureLevelExists(levelId);
 
-    return this.db
-      .select()
-      .from(grades)
-      .where(eq(grades.levelId, levelId))
-      .orderBy(asc(grades.sortOrder), asc(grades.name));
+      return this.db
+        .select()
+        .from(grades)
+        .where(eq(grades.levelId, levelId))
+        .orderBy(asc(grades.sortOrder), asc(grades.name));
+    };
+    if (!this.cache) {
+      return loader();
+    }
+    return this.cache.getOrSet(
+      MASTER_DATA_CACHE_NAMESPACE,
+      `levels:grades:${levelId}`,
+      CACHE_TTL_SECONDS.masterData,
+      loader,
+    );
   }
 
   async createGrade(levelId: string, dto: CreateGradeDto): Promise<Grade> {
     try {
-      return await this.db.transaction(async (tx) => {
+      const created = await this.db.transaction(async (tx) => {
         const [level] = await tx
           .select({ id: educationLevels.id })
           .from(educationLevels)
@@ -379,6 +420,8 @@ export class EducationLevelsService {
         }
         return created;
       });
+      await this.invalidateCaches();
+      return created;
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
         throw new ConflictException('Nama kelas sudah ada di jenjang tersebut');
@@ -390,7 +433,7 @@ export class EducationLevelsService {
   async reorderGrades(levelId: string, dto: ReorderDto): Promise<Grade[]> {
     this.ensureValidReorderIds(dto.ids, 'kelas');
 
-    return this.db.transaction(async (tx) => {
+    const reordered = await this.db.transaction(async (tx) => {
       const [level] = await tx
         .select({ id: educationLevels.id })
         .from(educationLevels)
@@ -431,6 +474,9 @@ export class EducationLevelsService {
         .where(eq(grades.levelId, levelId))
         .orderBy(asc(grades.sortOrder), asc(grades.name));
     });
+
+    await this.invalidateCaches();
+    return reordered;
   }
 
   async updateGrade(id: string, dto: UpdateGradeDto): Promise<Grade> {
@@ -451,6 +497,7 @@ export class EducationLevelsService {
       if (!updated) {
         throw new NotFoundException('Kelas tidak ditemukan');
       }
+      await this.invalidateCaches();
       return updated;
     } catch (error) {
       if (isPgErrorCode(error, '23505')) {
@@ -458,6 +505,16 @@ export class EducationLevelsService {
       }
       throw error;
     }
+  }
+
+  private async invalidateCaches(): Promise<void> {
+    if (!this.cache) {
+      return;
+    }
+    await Promise.all([
+      this.cache.invalidateNamespace(MASTER_DATA_CACHE_NAMESPACE),
+      this.cache.invalidateNamespace(PUBLIC_CACHE_NAMESPACE),
+    ]);
   }
 
   async ensureLevelExists(id: string): Promise<void> {
