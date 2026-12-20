@@ -1,34 +1,26 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { loadMailConfig } from './mail.config.js';
 import { MailService } from './mail.service.js';
-import { LogTransport } from './transport/log.transport.js';
+import { MailJobStatusService } from './queue/mail-job-status.service.js';
 import {
-  MAIL_TRANSPORT,
-  type MailTransport,
-} from './transport/mail-transport.interface.js';
-import { SmtpTransport } from './transport/smtp.transport.js';
+  loadMailQueueConfig,
+  MAIL_QUEUE_CONFIG,
+} from './queue/mail-queue.config.js';
+import { MailQueueService } from './queue/mail-queue.service.js';
 
 @Global()
 @Module({
   providers: [
     {
-      provide: MAIL_TRANSPORT,
+      provide: MAIL_QUEUE_CONFIG,
       inject: [ConfigService],
-      useFactory: (configService: ConfigService): MailTransport => {
-        const config = loadMailConfig(configService);
-        return config.driver === 'smtp'
-          ? new SmtpTransport(config)
-          : new LogTransport();
-      },
+      useFactory: (configService: ConfigService) =>
+        loadMailQueueConfig(configService),
     },
-    {
-      provide: MailService,
-      inject: [MAIL_TRANSPORT, ConfigService],
-      useFactory: (transport: MailTransport, configService: ConfigService) =>
-        new MailService(transport, configService),
-    },
+    MailQueueService,
+    MailJobStatusService,
+    MailService,
   ],
-  exports: [MailService],
+  exports: [MailService, MailJobStatusService],
 })
 export class MailModule {}

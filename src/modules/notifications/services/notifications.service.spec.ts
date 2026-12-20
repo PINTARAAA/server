@@ -54,16 +54,22 @@ function build(options: {
   } as unknown as DrizzleDB;
   const mailService = { sendRequest: vi.fn(async () => undefined) };
   const whatsappService = { send: vi.fn(async () => undefined) };
+  const mailJobStatusService = {
+    markError: vi.fn(async () => undefined),
+    markSent: vi.fn(async () => undefined),
+  };
   const service = new NotificationsService(
     db,
     mailService as never,
     whatsappService as never,
+    mailJobStatusService as never,
   );
   return {
     service,
     db,
     mailService,
     whatsappService,
+    mailJobStatusService,
     insertChain,
     updateChains,
     selectChains,
@@ -72,7 +78,7 @@ function build(options: {
 
 describe('NotificationsService', () => {
   it('creates in-app notifications and sends email only to recipients with email', async () => {
-    const { service, mailService, insertChain, updateChains } = build({
+    const { service, mailService, insertChain } = build({
       insertResult: [
         { id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' },
         { id: 'notif-2', recipientId: 'user-2', dedupeKey: 'key-2' },
@@ -125,9 +131,7 @@ describe('NotificationsService', () => {
     expect(mailService.sendRequest).toHaveBeenCalledWith(
       'tutor@example.com',
       expect.objectContaining({ template: 'tutor-offer' }),
-    );
-    expect(updateChains[0]?.set).toHaveBeenCalledWith(
-      expect.objectContaining({ emailSentAt: expect.any(Date), emailError: null }),
+      { notificationId: 'notif-1' },
     );
   });
 
@@ -245,9 +249,9 @@ describe('NotificationsService', () => {
   });
 
   it('keeps email and WhatsApp delivery independent on failure', async () => {
-    const { service, mailService, whatsappService, updateChains } = build({
+    const { service, mailService, whatsappService, mailJobStatusService, updateChains } = build({
       insertResult: [{ id: 'notif-1', recipientId: 'user-1', dedupeKey: 'key-1' }],
-      updateResults: [undefined, undefined],
+      updateResults: [undefined],
     });
     mailService.sendRequest.mockRejectedValueOnce(new Error('smtp down'));
 
@@ -283,13 +287,14 @@ describe('NotificationsService', () => {
 
     expect(result).toEqual({ created: 1, failed: false });
     expect(whatsappService.send).toHaveBeenCalledTimes(1);
-    const updates = updateChains.map((chain) => chain.set.mock.calls[0]?.[0]);
-    expect(updates).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ emailError: 'smtp down' }),
-        expect.objectContaining({ whatsappSentAt: expect.any(Date) }),
-      ]),
+    expect(mailJobStatusService.markError).toHaveBeenCalledWith(
+      'notif-1',
+      expect.stringContaining('QUEUE_ENQUEUE_FAILED: smtp down'),
     );
+    expect(updateChains[0]?.set).toHaveBeenCalledWith({
+      whatsappSentAt: expect.any(Date),
+      whatsappError: null,
+    });
   });
 
   it('does not resend email for duplicate notifications', async () => {

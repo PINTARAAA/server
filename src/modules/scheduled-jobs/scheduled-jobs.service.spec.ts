@@ -80,6 +80,7 @@ function buildService(
   );
   return {
     service,
+    db,
     tx,
     order,
     transaction,
@@ -124,11 +125,12 @@ describe('ScheduledJobsService', () => {
     });
   });
 
-  it('runs expiry, reminder detection, then notification dispatch in separate transactions', async () => {
+  it('runs expiry and reminders in transactions, then dispatches outside a transaction', async () => {
     const lock = { client: lockClient as never, acquired: true };
     vi.mocked(acquireSchedulerLock).mockResolvedValue(lock);
     const {
       service,
+      db,
       order,
       transaction,
       expiry,
@@ -140,11 +142,11 @@ describe('ScheduledJobsService', () => {
     await service.runAll();
 
     expect(order).toEqual(['expiry', 'request', 'invoice', 'dispatch']);
-    expect(transaction).toHaveBeenCalledTimes(4);
+    expect(transaction).toHaveBeenCalledTimes(3);
     expect(expiry.expireStalePending).toHaveBeenCalledWith({ tx: true });
     expect(requestReminders.createReminders).toHaveBeenCalledWith({ tx: true });
     expect(invoiceReminders.createReminders).toHaveBeenCalledWith({ tx: true });
-    expect(outboxDispatcher.dispatch).toHaveBeenCalledWith({ tx: true });
+    expect(outboxDispatcher.dispatch).toHaveBeenCalledWith(db, expect.any(Date));
     expect(releaseSchedulerLock).toHaveBeenCalledWith(lock);
   });
 
@@ -192,10 +194,10 @@ describe('ScheduledJobsService', () => {
     });
   });
 
-  it('creates session reminder outbox and dispatches in one transaction', async () => {
+  it('creates session reminder outbox in a transaction and dispatches after commit', async () => {
     const lock = { client: lockClient as never, acquired: true };
     vi.mocked(acquireSchedulerLock).mockResolvedValue(lock);
-    const { service, order, transaction, sessionReminders, outboxDispatcher } =
+    const { service, db, order, transaction, sessionReminders, outboxDispatcher } =
       buildService();
 
     await service.runSessionReminders();
@@ -207,7 +209,7 @@ describe('ScheduledJobsService', () => {
       expect.any(Date),
     );
     expect(outboxDispatcher.dispatch).toHaveBeenCalledWith(
-      { tx: true },
+      db,
       expect.any(Date),
     );
     const now = sessionReminders.createReminders.mock.calls[0]?.[1] as Date;

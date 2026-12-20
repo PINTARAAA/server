@@ -1,6 +1,7 @@
 vi.hoisted(() => {
   process.env.JWT_SECRET ??= 'test-secret';
   process.env.REMINDERS_ENABLED = 'false';
+  process.env.MAIL_QUEUE_ENABLED = 'false';
 });
 
 import { Test, TestingModule } from '@nestjs/testing';

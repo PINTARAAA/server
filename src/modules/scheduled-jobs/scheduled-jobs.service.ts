@@ -57,6 +57,7 @@ export class ScheduledJobsService {
     }
 
     const startedAt = Date.now();
+    const now = new Date();
     try {
       const tasks: JobTask[] = [
         {
@@ -71,10 +72,6 @@ export class ScheduledJobsService {
           name: 'pengingat invoice',
           run: (tx) => this.invoiceRemindersService.createReminders(tx),
         },
-        {
-          name: 'pengiriman notifikasi',
-          run: (tx) => this.outboxDispatcher.dispatch(tx),
-        },
       ];
 
       for (const task of tasks) {
@@ -88,6 +85,17 @@ export class ScheduledJobsService {
           const message = error instanceof Error ? error.message : String(error);
           this.logger.error(`Job ${task.name} gagal: ${message}`);
         }
+      }
+
+      const dispatchStartedAt = Date.now();
+      try {
+        const count = await this.outboxDispatcher.dispatch(this.db, now);
+        this.logger.log(
+          `Job pengiriman notifikasi selesai: ${count} baris (${Date.now() - dispatchStartedAt} ms)`,
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Job pengiriman notifikasi gagal: ${message}`);
       }
     } finally {
       this.logger.log(
@@ -123,13 +131,12 @@ export class ScheduledJobsService {
     try {
       const now = new Date();
       try {
-        const result = await this.db.transaction(async (tx) => {
-          const created = await this.sessionRemindersService.createReminders(tx, now);
-          const processed = await this.outboxDispatcher.dispatch(tx, now);
-          return { created, processed };
-        });
+        const created = await this.db.transaction((tx) =>
+          this.sessionRemindersService.createReminders(tx, now),
+        );
+        const processed = await this.outboxDispatcher.dispatch(this.db, now);
         this.logger.log(
-          `Job pengingat sesi selesai: ${result.created} outbox baru, ${result.processed} diproses (${Date.now() - startedAt} ms)`,
+          `Job pengingat sesi selesai: ${created} outbox baru, ${processed} diproses (${Date.now() - startedAt} ms)`,
         );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

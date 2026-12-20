@@ -3,12 +3,15 @@
 **Status:** Implemented
 **Fase:** Lintas fase
 
+> **Revisi SPEC 15 (Implemented):** pengiriman langsung pada dokumen ini telah diganti antrean BullMQ. `MailService` hanya merender dan memasukkan job; pengiriman, retry, dan status error menjadi tanggung jawab worker, dan konfigurasi `MAIL_QUEUE_*`/`REDIS_QUEUE_URL` diatur di SPEC 15.
+
 ## 1. Ruang Lingkup
 
 - Pengiriman email transaksional melalui SMTP.
 - Provider yang dipakai: Resend lewat SMTP relay (`smtp.resend.com`).
-- Pengiriman langsung setelah transaksi database commit, tanpa queue/retry/outbox.
-- Kegagalan pengiriman hanya dicatat ke log dan tidak menggagalkan aksi utama maupun mengubah response API.
+- Pengiriman melalui antrean BullMQ (Redis) dan worker proses terpisah (`node dist/mail-worker.js`); request path hanya merender dan memasukkan job.
+- Pengiriman oleh worker memakai retry exponential backoff; status memakai `notifications.email_sent_at`/`email_error`.
+- Kegagalan enqueue dicatat ke log/`email_error` dan tidak menggagalkan aksi utama maupun response API.
 - Penerima tanpa alamat email dilewati.
 
 ## 2. Konfigurasi
@@ -67,6 +70,6 @@ Email permohonan dikirim setelah transaksi sukses. Pihak yang melakukan aksi tid
 ## 5. Pengujian
 
 - Unit test rendering template: escaping, link, format Rupiah/tanggal, versi teks.
-- Unit test `MailService`: pemilihan template, prefix link, email kosong dilewati, error transport ditelan.
+- Unit test `MailService`: pemilihan template, prefix link, email kosong dilewati, dan error enqueue dilempar ke call site. Pengiriman SMTP diuji di worker (`mail-worker.service.spec.ts`).
 - Unit test notifikasi permohonan: pemilihan penerima dan jadwal usulan.
 - Unit test service terkait memastikan pemicu memanggil `MailService` setelah transaksi berhasil.

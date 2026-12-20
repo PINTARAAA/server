@@ -24,6 +24,24 @@ export interface OutgoingMail extends RenderedMail {
   to: string;
 }
 
+export type MailJobKind = 'notification' | 'password-reset';
+
+export interface MailJobData {
+  version: 1;
+  kind: MailJobKind;
+  template: MailTemplateName;
+  mail: OutgoingMail;
+  notificationId?: string;
+  expiresAt?: string;
+}
+
+export interface MailEnqueueOptions {
+  kind: MailJobKind;
+  template: MailTemplateName;
+  notificationId?: string;
+  expiresAt?: string;
+}
+
 export interface PasswordResetMailData {
   recipientName?: string | null;
   resetLink: string;

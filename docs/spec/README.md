@@ -22,6 +22,9 @@ Setiap modul punya satu file SPEC dengan status yang jelas. Implementasi sebuah 
 | Data siswa | [`12-student-data.md`](./12-student-data.md) | Implemented | Fase 2 |
 | Notifikasi WhatsApp (WAHA) | [`13-whatsapp.md`](./13-whatsapp.md) | Implemented | Fase 9 |
 | Pengingat sesi les | [`14-session-reminder.md`](./14-session-reminder.md) | Implemented | Fase 10 |
+| Antrean email (BullMQ) | [`15-mail-queue.md`](./15-mail-queue.md) | Implemented | Lintas fase |
+
+> SPEC 15 berstatus **Implemented** dan merevisi perilaku pengiriman email di SPEC 10, orkestrasi dispatch di SPEC 11, serta urutan transaksi pengingat sesi di SPEC 14. Worker email dijalankan sebagai proses terpisah (`bun run start:worker`).
 
 Arti status:
 
@@ -139,6 +142,12 @@ Aturan:
 | `MAIL_FROM_NAME` | Tidak | `Pintara` | Nama pengirim |
 | `MAIL_FROM_EMAIL` | Ya jika `smtp` | — | Alamat pengirim pada domain yang terverifikasi di Resend |
 | `MAIL_REPLY_TO` | Tidak | — | Alamat reply-to opsional |
+| `MAIL_QUEUE_ENABLED` | Tidak | `true` | Boolean `true/1/yes` atau `false/0/no`; `false` menonaktifkan enqueue dan worker email (untuk test/lokal tanpa Redis) |
+| `REDIS_QUEUE_URL` | Ya jika queue aktif | — | URL Redis khusus BullMQ (`redis://` atau `rediss://`) |
+| `MAIL_QUEUE_CONCURRENCY` | Tidak | `5` | Jumlah job paralel di worker (1–50) |
+| `MAIL_QUEUE_MAX_ATTEMPTS` | Tidak | `5` | Jumlah maksimal percobaan pengiriman per email (1–10) |
+| `MAIL_QUEUE_BACKOFF_MS` | Tidak | `30000` | Delay dasar exponential backoff dalam milidetik (1000–3600000) |
+| `MAIL_QUEUE_ENQUEUE_TIMEOUT_MS` | Tidak | `1000` | Batas waktu enqueue di request path dalam milidetik (100–10000) |
 | `WHATSAPP_DRIVER` | Tidak | `log` | Enum `log` \| `waha`; `log` hanya mencatat metadata, `waha` mengirim ke WAHA |
 | `WAHA_BASE_URL` | Ya jika `waha` | — | URL WAHA (http/https) tanpa trailing slash |
 | `WAHA_API_KEY` | Tidak | — | Bila diisi, dikirim sebagai header `X-Api-Key` |
@@ -176,6 +185,8 @@ Aturan:
 
 ```bash
 bun run start:dev       # jalankan server mode watch
+bun run start:worker    # jalankan worker antrean email (dist/mail-worker)
+bun run start:worker:dev # jalankan worker antrean email mode watch
 bun run build           # build produksi
 bun run lint            # oxlint type-aware
 bun run test            # unit test

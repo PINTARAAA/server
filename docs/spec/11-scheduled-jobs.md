@@ -4,6 +4,8 @@
 **Fase:** 7
 **Rujukan PRD:** Bagian 11
 
+> **Revisi SPEC 15 (Implemented):** langkah dispatch notifikasi dijalankan di luar transaksi DB dan email dikirim melalui antrean BullMQ, bukan langsung di dalam tick scheduler.
+
 ## 1. Ruang Lingkup
 
 1. **Scheduler in-process** di server NestJS yang menjalankan job otomatis secara berkala tanpa proses terpisah dan tanpa endpoint HTTP pemicu.
@@ -236,6 +238,7 @@ Data baris:
 
 - Advisory lock scheduler diambil pada level sesi melalui koneksi khusus `PG_POOL`; wajib dilepas di `finally` dan koneksi dikembalikan ke pool.
 - Job expiry dan insert outbox masing-masing memakai transaksi Drizzle.
+- Dispatch notifikasi (`NotificationOutboxDispatcher.dispatch`) dijalankan di luar transaksi setelah data/outbox commit; advisory lock scheduler tetap dipegang sampai dispatch selesai.
 - Update expiry memakai kondisi status pending pada `WHERE` sehingga aman bila ada aksi pengguna bersamaan; bila baris sudah diubah pengguna, tidak ditimpa dan tidak dibuat activity log ganda.
 - Unique `dedupe_key` menjadi pengaman terakhir bila dua proses sempat membuat baris yang sama.
 - Tidak ada transaksi yang menunggu panggilan network/SMTP.

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type InvoiceIssuedMailInput,
@@ -6,6 +6,7 @@ import {
   type InvoiceReminderMailInput,
   type LessonRequestMailInput,
   type LessonRequestReminderMailInput,
+  type MailEnqueueOptions,
   type MailRequest,
   type MailTemplateName,
   type MailTemplatePayloadMap,
@@ -13,24 +14,15 @@ import {
   type SessionReminderMailInput,
   type TutorOfferMailInput,
 } from './mail.types.js';
+import { MailQueueService } from './queue/mail-queue.service.js';
 import { renderMailTemplate } from './templates/index.js';
-import {
-  MAIL_TRANSPORT,
-  type MailTransport,
-} from './transport/mail-transport.interface.js';
 
-function maskEmail(email: string): string {
-  const [local, domain] = email.split('@');
-  if (!domain) return '***';
-  return `${local.slice(0, 2)}***@${domain}`;
-}
+const PASSWORD_RESET_EXPIRY_MS = 60 * 60 * 1000;
 
 @Injectable()
 export class MailService {
-  private readonly logger = new Logger(MailService.name);
-
   constructor(
-    @Inject(MAIL_TRANSPORT) private readonly transport: MailTransport,
+    private readonly mailQueue: MailQueueService,
     private readonly configService: ConfigService,
   ) {}
 
@@ -39,135 +31,154 @@ export class MailService {
     resetLink: string,
     recipientName?: string | null,
   ): Promise<void> {
-    await this.sendTemplate(email, 'password-reset', {
-      recipientName: recipientName ?? null,
-      resetLink,
-      expiresInMinutes: 60,
-    });
+    await this.sendTemplate(
+      email,
+      'password-reset',
+      {
+        recipientName: recipientName ?? null,
+        resetLink,
+        expiresInMinutes: PASSWORD_RESET_EXPIRY_MS / 60_000,
+      },
+      {
+        kind: 'password-reset',
+        template: 'password-reset',
+        expiresAt: new Date(Date.now() + PASSWORD_RESET_EXPIRY_MS).toISOString(),
+      },
+    );
   }
 
   async sendLessonRequestNotification(
     email: string | null | undefined,
     data: LessonRequestMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'lesson-request-notification', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendTutorOffer(
     email: string | null | undefined,
     data: TutorOfferMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'tutor-offer', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendInvoiceIssued(
     email: string | null | undefined,
     data: InvoiceIssuedMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'invoice-issued', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendInvoicePaid(
     email: string | null | undefined,
     data: InvoicePaidMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'invoice-paid', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendSessionAttendanceVerification(
     email: string | null | undefined,
     data: SessionAttendanceVerificationMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'session-attendance-verification', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendLessonRequestReminder(
     email: string | null | undefined,
     data: LessonRequestReminderMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'lesson-request-reminder', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendInvoiceDueSoon(
     email: string | null | undefined,
     data: InvoiceReminderMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'invoice-due-soon', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendInvoiceOverdue(
     email: string | null | undefined,
     data: InvoiceReminderMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'invoice-overdue', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendSessionReminder(
     email: string | null | undefined,
     data: SessionReminderMailInput,
+    options?: { notificationId?: string },
   ): Promise<void> {
     const { linkPath, ...rest } = data;
     await this.sendTemplate(email, 'session-reminder', {
       ...rest,
       link: this.resolveLink(linkPath),
-    });
+    }, options);
   }
 
   async sendRequest(
     email: string | null | undefined,
     request: MailRequest,
+    options?: { notificationId?: string },
   ): Promise<void> {
     switch (request.template) {
       case 'lesson-request-notification':
-        return this.sendLessonRequestNotification(email, request.data);
+        return this.sendLessonRequestNotification(email, request.data, options);
       case 'tutor-offer':
-        return this.sendTutorOffer(email, request.data);
+        return this.sendTutorOffer(email, request.data, options);
       case 'invoice-issued':
-        return this.sendInvoiceIssued(email, request.data);
+        return this.sendInvoiceIssued(email, request.data, options);
       case 'invoice-paid':
-        return this.sendInvoicePaid(email, request.data);
+        return this.sendInvoicePaid(email, request.data, options);
       case 'session-attendance-verification':
-        return this.sendSessionAttendanceVerification(email, request.data);
+        return this.sendSessionAttendanceVerification(email, request.data, options);
       case 'lesson-request-reminder':
-        return this.sendLessonRequestReminder(email, request.data);
+        return this.sendLessonRequestReminder(email, request.data, options);
       case 'invoice-due-soon':
-        return this.sendInvoiceDueSoon(email, request.data);
+        return this.sendInvoiceDueSoon(email, request.data, options);
       case 'invoice-overdue':
-        return this.sendInvoiceOverdue(email, request.data);
+        return this.sendInvoiceOverdue(email, request.data, options);
       case 'session-reminder':
-        return this.sendSessionReminder(email, request.data);
+        return this.sendSessionReminder(email, request.data, options);
       default: {
         const exhaustive: never = request;
         return exhaustive;
@@ -179,21 +190,22 @@ export class MailService {
     email: string | null | undefined,
     template: K,
     data: MailTemplatePayloadMap[K],
+    overrides?: Partial<MailEnqueueOptions>,
   ): Promise<void> {
     const to = email?.trim();
     if (!to) {
       return;
     }
 
-    try {
-      const rendered = renderMailTemplate(template, data);
-      await this.transport.send({ to, ...rendered });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.error(
-        `Gagal mengirim email template=${template} to=${maskEmail(to)}: ${message}`,
-      );
-    }
+    const rendered = renderMailTemplate(template, data);
+    await this.mailQueue.enqueue(
+      { to, ...rendered },
+      {
+        kind: 'notification',
+        template,
+        ...overrides,
+      },
+    );
   }
 
   private resolveLink(pathOrUrl: string): string {

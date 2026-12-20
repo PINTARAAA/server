@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -7,6 +7,7 @@ import type { Readable } from 'node:stream';
 import { and, eq, gt, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { CookieOptions, Request } from 'express';
 import { MailService } from '../../infrastructure/mail/mail.service.js';
+import { maskEmail } from '../../infrastructure/mail/mask-email.js';
 import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
 import {
   detectImageMimeType,
@@ -46,6 +47,8 @@ export interface UploadedAvatarFile {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly jwtService: JwtService,
@@ -391,7 +394,14 @@ export class AuthService {
 
       const frontendOrigin = this.configService.get<string>('FRONTEND_ORIGIN') ?? 'http://localhost:5173';
       const resetLink = `${frontendOrigin}/reset-password?token=${token}`;
-      await this.mailService.sendPasswordReset(email, resetLink, user.name);
+      try {
+        await this.mailService.sendPasswordReset(email, resetLink, user.name);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(
+          `Gagal enqueue email reset password to=${maskEmail(email)}: ${message}`,
+        );
+      }
     }
 
     return { message: 'Jika email terdaftar, tautan reset password sudah dikirim' };

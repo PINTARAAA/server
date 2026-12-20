@@ -4,6 +4,8 @@
 **Fase:** 10
 **Rujukan PRD:** Bagian 9, 11.5, 15
 
+> **Revisi SPEC 15 (Implemented):** transaksi `runSessionReminders()` hanya mencakup `createReminders`; `NotificationOutboxDispatcher.dispatch()` dijalankan setelah commit di luar transaksi DB, dan email dikirim worker BullMQ.
+
 ## 1. Ruang Lingkup
 
 - Menambah tipe notifikasi `SESSION_REMINDER`.
@@ -53,7 +55,7 @@ src/modules/scheduled-jobs/
 - `runSessionReminders()`:
   1. Cek `REMINDERS_ENABLED` dan `SESSION_REMINDER_ENABLED`; jika salah false, selesai tanpa aksi.
   2. Ambil advisory lock scheduler existing (kunci yang sama dengan tick `reminders`) agar tidak berjalan paralel/bersamaan dengan tick lain atau instance lain.
-  3. Dalam satu transaksi: jalankan `SessionRemindersService.createReminders(tx, now)` lalu `NotificationOutboxDispatcher.dispatch(tx, now)`.
+  3. Dalam satu transaksi: jalankan `SessionRemindersService.createReminders(tx, now)`; setelah commit, panggil `NotificationOutboxDispatcher.dispatch(this.db, now)` di luar transaksi sambil tetap memegang advisory lock.
   4. Lepas lock di `finally`; error dicatat dan tidak menghentikan proses lain.
 - CronJob dihentikan dan dihapus di `onModuleDestroy`.
 - Job memakai logika jadwal efektif existing (`EffectiveScheduleService` / fungsi `resolveEffectiveForDate`) dan `LessonSessionsModule` sebagai dependency.

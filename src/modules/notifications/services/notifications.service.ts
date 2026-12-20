@@ -8,6 +8,7 @@ import {
 } from '../../../infrastructure/database/schema/index.js';
 import type { MailRequest } from '../../../infrastructure/mail/mail.types.js';
 import { MailService } from '../../../infrastructure/mail/mail.service.js';
+import { MailJobStatusService } from '../../../infrastructure/mail/queue/mail-job-status.service.js';
 import { maskPhone, normalizePhone } from '../../../infrastructure/whatsapp/phone.js';
 import { WhatsAppService } from '../../../infrastructure/whatsapp/whatsapp.service.js';
 import type { ListNotificationsQueryDto } from '../dto/list-notifications-query.dto.js';
@@ -54,6 +55,7 @@ export class NotificationsService {
     @Inject(DRIZZLE) private readonly db: DrizzleDB,
     private readonly mailService: MailService,
     private readonly whatsappService: WhatsAppService,
+    private readonly mailJobStatusService: MailJobStatusService,
   ) {}
 
   async notify(input: NotifyInput): Promise<NotifyResult> {
@@ -110,21 +112,20 @@ export class NotificationsService {
                   if (!email) return;
                   try {
                     const request = input.sendEmail!(recipient);
-                    await this.mailService.sendRequest(email, request);
-                    await this.db
-                      .update(notifications)
-                      .set({ emailSentAt: new Date(), emailError: null })
-                      .where(eq(notifications.id, insertedRow.id));
+                    await this.mailService.sendRequest(email, request, {
+                      notificationId: insertedRow.id,
+                    });
                   } catch (error) {
                     const message =
                       error instanceof Error ? error.message : String(error);
                     this.logger.error(
-                      `Gagal mengirim email notifikasi id=${insertedRow.id}: ${message}`,
+                      `Gagal enqueue email notifikasi id=${insertedRow.id}: ${message}`,
                     );
-                    await this.db
-                      .update(notifications)
-                      .set({ emailError: message.slice(0, 1000) })
-                      .where(eq(notifications.id, insertedRow.id))
+                    await this.mailJobStatusService
+                      .markError(
+                        insertedRow.id,
+                        `QUEUE_ENQUEUE_FAILED: ${message}`,
+                      )
                       .catch(() => undefined);
                   }
                 }),
