@@ -1,4 +1,12 @@
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
@@ -8,7 +16,10 @@ import { and, eq, gt, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { CookieOptions, Request } from 'express';
 import { MailService } from '../../infrastructure/mail/mail.service.js';
 import { maskEmail } from '../../infrastructure/mail/mask-email.js';
-import { toPublicUser, type PublicUser } from '../../common/interfaces/public-user.interface.js';
+import {
+  toPublicUser,
+  type PublicUser,
+} from '../../common/interfaces/public-user.interface.js';
 import {
   detectImageMimeType,
   extensionForImageMimeType,
@@ -26,16 +37,24 @@ import {
   users,
   type UserRole,
 } from '../../infrastructure/database/schema/index.js';
-import { STORAGE, type StorageService } from '../../infrastructure/storage/storage.interface.js';
+import {
+  STORAGE,
+  type StorageService,
+} from '../../infrastructure/storage/storage.interface.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
 import type { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
 import type { ResetPasswordDto } from './dto/reset-password.dto.js';
 import type { UpdateMeDto } from './dto/update-me.dto.js';
-import { generateFamilyId, generateOpaqueToken, hashToken } from './token.util.js';
+import {
+  generateFamilyId,
+  generateOpaqueToken,
+  hashToken,
+} from './token.util.js';
 
 export const REFRESH_TOKEN_COOKIE = 'refresh_token';
+export const REFRESH_TOKEN_REUSE_GRACE_MS = 15_000;
 
 export interface AuthResult {
   accessToken: string;
@@ -92,7 +111,9 @@ export class AuthService {
 
     await this.ensureIdentifierAvailable(email, phone);
 
-    const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
+    const passwordHash = await argon2.hash(dto.password, {
+      type: argon2.argon2id,
+    });
 
     try {
       const [created] = await this.db
@@ -114,7 +135,9 @@ export class AuthService {
       return this.issueSession(created, generateFamilyId(), req);
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {
-        throw new BadRequestException('Email atau nomor telepon sudah terdaftar');
+        throw new BadRequestException(
+          'Email atau nomor telepon sudah terdaftar',
+        );
       }
       throw error;
     }
@@ -130,12 +153,18 @@ export class AuthService {
       .limit(1);
 
     if (!user) {
-      throw new UnauthorizedException('Email/nomor telepon atau password salah');
+      throw new UnauthorizedException(
+        'Email/nomor telepon atau password salah',
+      );
     }
 
-    const passwordValid = await argon2.verify(user.passwordHash, dto.password).catch(() => false);
+    const passwordValid = await argon2
+      .verify(user.passwordHash, dto.password)
+      .catch(() => false);
     if (!passwordValid) {
-      throw new UnauthorizedException('Email/nomor telepon atau password salah');
+      throw new UnauthorizedException(
+        'Email/nomor telepon atau password salah',
+      );
     }
 
     if (user.status !== 'ACTIVE') {
@@ -145,7 +174,10 @@ export class AuthService {
     return this.issueSession(user, generateFamilyId(), req);
   }
 
-  async refresh(refreshToken: string | undefined, req?: Request): Promise<AuthResult> {
+  async refresh(
+    refreshToken: string | undefined,
+    req?: Request,
+  ): Promise<AuthResult> {
     if (!refreshToken) {
       throw new UnauthorizedException();
     }
@@ -162,16 +194,27 @@ export class AuthService {
     }
 
     if (session.revokedAt) {
-      await this.revokeFamily(session.familyId);
-      await this.invalidateAuthCache(session.userId);
-      throw new UnauthorizedException();
+      const withinRotationGrace =
+        session.replacedById !== null &&
+        Date.now() - session.revokedAt.getTime() <=
+          REFRESH_TOKEN_REUSE_GRACE_MS;
+
+      if (!withinRotationGrace) {
+        await this.revokeFamily(session.familyId);
+        await this.invalidateAuthCache(session.userId);
+        throw new UnauthorizedException();
+      }
     }
 
     if (session.expiresAt.getTime() <= Date.now()) {
       throw new UnauthorizedException();
     }
 
-    const [user] = await this.db.select().from(users).where(eq(users.id, session.userId)).limit(1);
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, session.userId))
+      .limit(1);
     if (!user || user.status !== 'ACTIVE') {
       throw new UnauthorizedException();
     }
@@ -179,6 +222,7 @@ export class AuthService {
     const newToken = generateOpaqueToken();
     const newTokenHash = hashToken(newToken);
     const newExpiresAt = this.refreshExpiresAt();
+    const revokedAt = session.revokedAt ?? new Date();
 
     return this.db.transaction(async (tx) => {
       const [newSession] = await tx
@@ -199,7 +243,7 @@ export class AuthService {
 
       await tx
         .update(sessions)
-        .set({ revokedAt: new Date(), replacedById: newSession.id })
+        .set({ revokedAt, replacedById: newSession.id })
         .where(eq(sessions.id, session.id));
 
       const accessToken = await this.signAccessToken(user, session.familyId);
@@ -230,7 +274,11 @@ export class AuthService {
   }
 
   async getMe(userId: string): Promise<PublicUser> {
-    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
     if (!user) {
       throw new UnauthorizedException();
     }
@@ -251,7 +299,10 @@ export class AuthService {
     return toPublicUser(updated);
   }
 
-  async uploadAvatar(userId: string, file?: UploadedAvatarFile): Promise<PublicUser> {
+  async uploadAvatar(
+    userId: string,
+    file?: UploadedAvatarFile,
+  ): Promise<PublicUser> {
     if (!file) {
       throw new BadRequestException('Foto profil wajib diunggah');
     }
@@ -261,7 +312,11 @@ export class AuthService {
       throw new BadRequestException('Format foto harus JPEG, PNG, atau WebP');
     }
 
-    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
     if (!user) {
       throw new UnauthorizedException('Akun tidak ditemukan');
     }
@@ -295,7 +350,11 @@ export class AuthService {
   }
 
   async deleteAvatar(userId: string): Promise<PublicUser> {
-    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
     if (!user) {
       throw new UnauthorizedException('Akun tidak ditemukan');
     }
@@ -318,7 +377,9 @@ export class AuthService {
     return toPublicUser(updated);
   }
 
-  async getAvatar(userId: string): Promise<{ stream: Readable; mimeType: string }> {
+  async getAvatar(
+    userId: string,
+  ): Promise<{ stream: Readable; mimeType: string }> {
     const [row] = await this.db
       .select({
         avatarKey: users.avatarKey,
@@ -345,17 +406,25 @@ export class AuthService {
     familyId: string,
     dto: ChangePasswordDto,
   ): Promise<{ message: string }> {
-    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
     if (!user) {
       throw new UnauthorizedException('Akun tidak ditemukan');
     }
 
-    const currentValid = await argon2.verify(user.passwordHash, dto.currentPassword).catch(() => false);
+    const currentValid = await argon2
+      .verify(user.passwordHash, dto.currentPassword)
+      .catch(() => false);
     if (!currentValid) {
       throw new BadRequestException('Password saat ini salah');
     }
 
-    const passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
+    const passwordHash = await argon2.hash(dto.newPassword, {
+      type: argon2.argon2id,
+    });
     const now = new Date();
 
     await this.db.transaction(async (tx) => {
@@ -398,7 +467,12 @@ export class AuthService {
         await tx
           .update(passwordResetTokens)
           .set({ usedAt: new Date() })
-          .where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)));
+          .where(
+            and(
+              eq(passwordResetTokens.userId, user.id),
+              isNull(passwordResetTokens.usedAt),
+            ),
+          );
 
         await tx.insert(passwordResetTokens).values({
           userId: user.id,
@@ -407,7 +481,9 @@ export class AuthService {
         });
       });
 
-      const frontendOrigin = this.configService.get<string>('FRONTEND_ORIGIN') ?? 'http://localhost:5173';
+      const frontendOrigin =
+        this.configService.get<string>('FRONTEND_ORIGIN') ??
+        'http://localhost:5173';
       const resetLink = `${frontendOrigin}/reset-password?token=${token}`;
       try {
         await this.mailService.sendPasswordReset(email, resetLink, user.name);
@@ -419,7 +495,9 @@ export class AuthService {
       }
     }
 
-    return { message: 'Jika email terdaftar, tautan reset password sudah dikirim' };
+    return {
+      message: 'Jika email terdaftar, tautan reset password sudah dikirim',
+    };
   }
 
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
@@ -437,10 +515,14 @@ export class AuthService {
       .limit(1);
 
     if (!resetToken) {
-      throw new BadRequestException('Tautan reset tidak valid atau sudah kedaluwarsa');
+      throw new BadRequestException(
+        'Tautan reset tidak valid atau sudah kedaluwarsa',
+      );
     }
 
-    const passwordHash = await argon2.hash(dto.newPassword, { type: argon2.argon2id });
+    const passwordHash = await argon2.hash(dto.newPassword, {
+      type: argon2.argon2id,
+    });
     const now = new Date();
 
     await this.db.transaction(async (tx) => {
@@ -456,12 +538,22 @@ export class AuthService {
       await tx
         .update(sessions)
         .set({ revokedAt: now })
-        .where(and(eq(sessions.userId, resetToken.userId), isNull(sessions.revokedAt)));
+        .where(
+          and(
+            eq(sessions.userId, resetToken.userId),
+            isNull(sessions.revokedAt),
+          ),
+        );
 
       await tx
         .update(passwordResetTokens)
         .set({ usedAt: now })
-        .where(and(eq(passwordResetTokens.userId, resetToken.userId), isNull(passwordResetTokens.usedAt)));
+        .where(
+          and(
+            eq(passwordResetTokens.userId, resetToken.userId),
+            isNull(passwordResetTokens.usedAt),
+          ),
+        );
     });
 
     await this.invalidateAuthCache(resetToken.userId);
@@ -469,7 +561,11 @@ export class AuthService {
     return { message: 'Password berhasil diperbarui. Silakan login kembali.' };
   }
 
-  private async issueSession(user: typeof users.$inferSelect, familyId: string, req?: Request): Promise<AuthResult> {
+  private async issueSession(
+    user: typeof users.$inferSelect,
+    familyId: string,
+    req?: Request,
+  ): Promise<AuthResult> {
     const refreshToken = generateOpaqueToken();
     const tokenHash = hashToken(refreshToken);
 
@@ -498,7 +594,10 @@ export class AuthService {
     };
   }
 
-  private async signAccessToken(user: { id: string; role: UserRole; tokenVersion: number }, familyId: string) {
+  private async signAccessToken(
+    user: { id: string; role: UserRole; tokenVersion: number },
+    familyId: string,
+  ) {
     return this.jwtService.signAsync({
       sub: user.id,
       role: user.role,
@@ -508,7 +607,9 @@ export class AuthService {
   }
 
   private refreshTtlDays(): number {
-    const raw = Number(this.configService.get<string>('REFRESH_TTL_DAYS') ?? 14);
+    const raw = Number(
+      this.configService.get<string>('REFRESH_TTL_DAYS') ?? 14,
+    );
     return Number.isFinite(raw) && raw > 0 ? raw : 14;
   }
 
@@ -516,7 +617,10 @@ export class AuthService {
     return new Date(Date.now() + this.refreshTtlDays() * 24 * 60 * 60 * 1000);
   }
 
-  private async ensureIdentifierAvailable(email: string | undefined, phone: string | undefined): Promise<void> {
+  private async ensureIdentifierAvailable(
+    email: string | undefined,
+    phone: string | undefined,
+  ): Promise<void> {
     const conditions: SQL[] = [];
     if (email) {
       conditions.push(eq(users.email, email));
@@ -525,7 +629,8 @@ export class AuthService {
       conditions.push(eq(users.phone, phone));
     }
 
-    const identifierFilter = conditions.length === 1 ? conditions[0] : or(...conditions);
+    const identifierFilter =
+      conditions.length === 1 ? conditions[0] : or(...conditions);
 
     const [existing] = await this.db
       .select({ id: users.id })

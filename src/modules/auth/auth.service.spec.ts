@@ -28,7 +28,13 @@ describe('AuthService (validation paths)', () => {
     const db = {} as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
+    const service = new AuthService(
+      db,
+      jwtService,
+      createConfig(),
+      mail,
+      storage,
+    );
 
     await expect(
       service.register({ name: 'Parent', password: 'password123' } as never),
@@ -43,9 +49,17 @@ describe('AuthService (validation paths)', () => {
     const db = { select } as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
+    const service = new AuthService(
+      db,
+      jwtService,
+      createConfig(),
+      mail,
+      storage,
+    );
 
-    const result = await service.forgotPassword({ email: 'unknown@example.com' });
+    const result = await service.forgotPassword({
+      email: 'unknown@example.com',
+    });
 
     expect(result.message).toContain('Jika email terdaftar');
     expect(sendPasswordReset).not.toHaveBeenCalled();
@@ -70,15 +84,27 @@ describe('AuthService (validation paths)', () => {
         values: vi.fn(async () => undefined),
       })),
     };
-    const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) => cb(tx));
+    const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) =>
+      cb(tx),
+    );
     const db = { select, transaction } as never;
-    const sendPasswordReset = vi.fn().mockRejectedValueOnce(new Error('redis down'));
+    const sendPasswordReset = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('redis down'));
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
+    const service = new AuthService(
+      db,
+      jwtService,
+      createConfig(),
+      mail,
+      storage,
+    );
 
     const result = await service.forgotPassword({ email: 'Budi@Example.com' });
 
-    expect(result.message).toBe('Jika email terdaftar, tautan reset password sudah dikirim');
+    expect(result.message).toBe(
+      'Jika email terdaftar, tautan reset password sudah dikirim',
+    );
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(tx.insert).toHaveBeenCalled();
     expect(sendPasswordReset).toHaveBeenCalledTimes(1);
@@ -92,10 +118,19 @@ describe('AuthService (validation paths)', () => {
     const db = { select } as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
+    const service = new AuthService(
+      db,
+      jwtService,
+      createConfig(),
+      mail,
+      storage,
+    );
 
     await expect(
-      service.resetPassword({ token: 'invalid-token', newPassword: 'newpassword123' }),
+      service.resetPassword({
+        token: 'invalid-token',
+        newPassword: 'newpassword123',
+      }),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -103,7 +138,116 @@ describe('AuthService (validation paths)', () => {
     const db = {} as never;
     const sendPasswordReset = vi.fn();
     const mail = { sendPasswordReset } as unknown as MailService;
-    const service = new AuthService(db, jwtService, createConfig(), mail, storage);
+    const service = new AuthService(
+      db,
+      jwtService,
+      createConfig(),
+      mail,
+      storage,
+    );
     await expect(service.logout(undefined)).resolves.toBeUndefined();
+  });
+});
+
+describe('AuthService refresh rotation grace', () => {
+  const now = Date.now();
+  const refreshToken = 'old-refresh-token';
+
+  function createRefreshDb(
+    sessionRow: Record<string, unknown>,
+    userRow: Record<string, unknown>,
+  ) {
+    const limitFor = (rows: unknown[]) => vi.fn().mockResolvedValue(rows);
+    const select = vi
+      .fn()
+      .mockReturnValueOnce({
+        from: () => ({ where: () => ({ limit: limitFor([sessionRow]) }) }),
+      })
+      .mockReturnValueOnce({
+        from: () => ({ where: () => ({ limit: limitFor([userRow]) }) }),
+      });
+    const txInsertValues = vi.fn(() => ({
+      returning: vi.fn().mockResolvedValue([{ id: 'new-session' }]),
+    }));
+    const txSet = vi.fn(() => ({
+      where: vi.fn().mockResolvedValue(undefined),
+    }));
+    const txUpdate = vi.fn(() => ({ set: txSet }));
+    const tx = {
+      insert: vi.fn(() => ({ values: txInsertValues })),
+      update: txUpdate,
+    };
+    const transaction = vi.fn(async (cb: (trx: unknown) => Promise<unknown>) =>
+      cb(tx),
+    );
+    const updateSet = vi.fn(() => ({
+      where: vi.fn().mockResolvedValue(undefined),
+    }));
+    const update = vi.fn(() => ({ set: updateSet }));
+    return { db: { select, transaction, update } as never, txSet, update };
+  }
+
+  function createService(db: never) {
+    const signAsync = vi.fn().mockResolvedValue('new-access-token');
+    const jwtService = { signAsync } as unknown as JwtService;
+    const mail = { sendPasswordReset: vi.fn() } as unknown as MailService;
+    return new AuthService(db, jwtService, createConfig(), mail, storage);
+  }
+
+  const userRow = {
+    id: 'user-1',
+    name: 'Budi',
+    email: 'budi@example.com',
+    phone: null,
+    role: 'ADMIN',
+    status: 'ACTIVE',
+    avatarKey: null,
+    tokenVersion: 1,
+    createdAt: new Date(now - 1000),
+    updatedAt: new Date(now - 1000),
+  };
+
+  function sessionRow(revokedAt: Date) {
+    return {
+      id: 'session-1',
+      userId: 'user-1',
+      familyId: 'family-1',
+      tokenHash: 'hash',
+      expiresAt: new Date(now + 60_000),
+      revokedAt,
+      replacedById: 'session-2',
+      ip: null,
+      userAgent: null,
+      createdAt: new Date(now - 1000),
+    };
+  }
+
+  it('accepts a recently rotated token without revoking the family', async () => {
+    const revokedAt = new Date(now - 1000);
+    const { db, txSet, update } = createRefreshDb(
+      sessionRow(revokedAt),
+      userRow,
+    );
+    const service = createService(db);
+
+    const result = await service.refresh(refreshToken, {
+      ip: '127.0.0.1',
+      get: () => 'ua',
+    } as never);
+
+    expect(result.accessToken).toBe('new-access-token');
+    expect(update).not.toHaveBeenCalled();
+    expect(txSet).toHaveBeenCalledWith(
+      expect.objectContaining({ revokedAt, replacedById: 'new-session' }),
+    );
+  });
+
+  it('revokes the family when a rotated token is reused after the grace window', async () => {
+    const revokedAt = new Date(now - 60_000);
+    const { db, update } = createRefreshDb(sessionRow(revokedAt), userRow);
+    const service = createService(db);
+
+    await expect(service.refresh(refreshToken)).rejects.toThrow('Unauthorized');
+    expect(update).toHaveBeenCalledTimes(1);
   });
 });
